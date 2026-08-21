@@ -21,6 +21,17 @@
 
   const $ = (selector) => document.querySelector(selector);
 
+  function configuredSupport() {
+    const config = globalThis.SubflowSupport;
+    if (!config?.url) return null;
+    try {
+      const url = new URL(config.url);
+      return url.protocol === "https:" && ["ko-fi.com", "www.ko-fi.com"].includes(url.hostname) ? { ...config, url: url.toString() } : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function request(type, payload = {}) {
     const response = await chrome.runtime.sendMessage({ type, ...payload });
     if (!response?.ok) throw new Error(response?.error || "Subflow could not complete that request.");
@@ -260,6 +271,12 @@
   }
 
   function bindEvents() {
+    const support = configuredSupport();
+    $("#support-button").hidden = !support;
+    if (support) {
+      $("#support-button").lastChild.textContent = ` ${support.label || "Buy me a coffee"}`;
+      $("#support-button").addEventListener("click", () => chrome.tabs.create({ url: support.url, active: true }));
+    }
     $("#open-dashboard").addEventListener("click", () => openDashboard("transfer"));
     $("#open-backups").addEventListener("click", () => openDashboard("backups"));
     $("#open-activity").addEventListener("click", () => openDashboard("activity"));

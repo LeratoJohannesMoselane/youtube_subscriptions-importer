@@ -118,6 +118,12 @@ npm run package
 
 See [PRIVACY.md](PRIVACY.md) for the complete privacy disclosure.
 
+## Optional creator support
+
+Subflow includes an optional **Buy me a coffee** integration for a public Ko-fi page. The button is hidden until a verified URL is added to `shared/support.js`, so an unfinished payment page is never shown to users. See [SUPPORT.md](SUPPORT.md) for the South Africa-compatible Ko-fi + PayPal setup, FNB withdrawal notes, safety rules, and the optional Paystack fallback.
+
+Support is always voluntary and never unlocks or prioritizes extension functionality.
+
 ## Practical limitations
 
 - You must keep the generated YouTube work tab open during a scan or transfer.

@@ -185,6 +185,9 @@ h1 em { color: var(--coral); font-weight: 500; }
 footer { display: flex; align-items: center; gap: 7px; padding: 11px 17px 14px; border-top: 1px solid #dedfd8; color: #a0aaa7; background: #f1f0ea; font-size: 7px; }
 footer b { margin-left: auto; color: #98a29f; font-size: 7px; }
 .footer-link { color: #667673; }
+.support-link { display: flex; align-items: center; gap: 4px; margin-left: auto; padding: 4px 7px; border: 0; border-radius: 7px; color: #a63f31; background: var(--coral-soft); cursor: pointer; font-size: 7px; font-weight: 800; }
+.support-link span { color: var(--coral); }
+.support-link + b { margin-left: 0; }
 .toast { position: fixed; right: 13px; bottom: 13px; left: 13px; z-index: 10; padding: 10px 12px; border-radius: 9px; color: white; background: #173e3b; box-shadow: 0 10px 28px rgba(13,48,45,.25); font-size: 9px; }
 .toast.error { background: #a64134; }
 
