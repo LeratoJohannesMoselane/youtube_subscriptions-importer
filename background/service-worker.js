@@ -206,7 +206,8 @@ async function startImport(channels, settingsInput) {
     startedAt: nowIso(),
     updatedAt: nowIso(),
     completedAt: null,
-    error: null
+    error: null,
+    lastError: null
   };
 
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
@@ -292,15 +293,35 @@ async function handleChannelResult(message, sender) {
   if (!job || job.id !== message.jobId || job.index !== message.index || sender.tab?.id !== job.tabId) return;
   if (!["running", "paused"].includes(job.status)) return;
 
+  const failureMessage = message.error || "Subscription failed.";
+  const needsUserAction = message.status === "failed" && /signed out|sign in|bot check|unusual traffic/i.test(failureMessage);
+  if (needsUserAction) {
+    // Do not burn through the whole queue when YouTube needs authentication or
+    // a human check. Pause on the same channel and bring the work tab forward.
+    job.status = "paused";
+    job.phase = "blocked";
+    job.error = failureMessage;
+    job.lastError = failureMessage;
+    job.updatedAt = nowIso();
+    await chrome.alarms.clear(WATCHDOG_ALARM);
+    await chrome.storage.local.set({ importJob: job });
+    await setBadge("!", "#D45B45");
+    await chrome.tabs.update(job.tabId, { active: true }).catch(() => undefined);
+    if (sender.tab?.windowId) await chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => undefined);
+    return;
+  }
+
+  job.error = null;
   if (message.status === "success") {
     job.stats.subscribed += 1;
   } else if (message.status === "skipped") {
     job.stats.skipped += 1;
   } else {
     job.stats.failed += 1;
+    job.lastError = failureMessage;
     job.failures.push({
       channel: job.channels[job.index],
-      error: message.error || "Subscription failed."
+      error: failureMessage
     });
   }
 
@@ -377,6 +398,7 @@ async function resumeImport() {
   if (!job || job.status !== "paused") throw new Error("There is no paused transfer to resume.");
   job.status = "running";
   job.phase = "transitioning";
+  job.error = null;
   job.updatedAt = nowIso();
   await chrome.storage.local.set({ importJob: job });
   await setBadge(`${job.index}/${job.total}`, "#FF6B4A");

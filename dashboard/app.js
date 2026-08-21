@@ -226,9 +226,9 @@
     $("#job-progress").style.width = `${percent}%`;
     $("#job-count").textContent = `${formatNumber(job.index)} of ${formatNumber(job.total)}`;
     $("#job-current").textContent = job.status === "complete"
-      ? "All selected channels were processed."
+      ? (job.stats?.failed ? `${formatNumber(job.stats.failed)} channel${job.stats.failed === 1 ? "" : "s"} need a retry. ${job.lastError || ""}`.trim() : "All selected channels were processed.")
       : job.status === "paused"
-        ? "Paused safely. Resume whenever you're ready."
+        ? (job.error || "Paused safely. Resume whenever you're ready.")
         : job.currentChannel?.channelName || "Finishing up…";
     $("#job-success").textContent = formatNumber(job.stats?.subscribed);
     $("#job-skipped").textContent = formatNumber(job.stats?.skipped);

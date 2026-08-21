@@ -1,6 +1,6 @@
 {
   "name": "subflow-youtube-subscriptions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Unlimited, local-first YouTube subscription transfer Chrome extension",
   "scripts": {

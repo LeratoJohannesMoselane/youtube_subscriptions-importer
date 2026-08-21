@@ -16,16 +16,21 @@
     if (!element) return false;
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
-    return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+    return style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      style.opacity !== "0" &&
+      (rect.width > 0 || element.offsetWidth > 0) &&
+      (rect.height > 0 || element.offsetHeight > 0);
   }
 
   function pageInfo() {
-    const avatar = document.querySelector("#avatar-btn img, ytd-topbar-menu-button-renderer img");
-    const signIn = document.querySelector('a[href*="accounts.google.com/ServiceLogin"], ytd-button-renderer a[href*="accounts.google.com"]');
+    const avatarControl = document.querySelector("#avatar-btn, ytd-topbar-menu-button-renderer button, yt-img-shadow#avatar");
+    const avatar = avatarControl?.querySelector?.("img") || document.querySelector("#avatar-btn img, ytd-topbar-menu-button-renderer img");
+    const signIn = document.querySelector('a[href*="accounts.google.com/ServiceLogin"], a[href*="/signin"], ytd-button-renderer a[href*="accounts.google.com"]');
     return {
       url: location.href,
       title: document.title.replace(/\s*-\s*YouTube\s*$/i, "").trim(),
-      signedIn: Boolean(avatar) && !signIn,
+      signedIn: Boolean(avatarControl) || !signIn,
       avatarUrl: avatar?.currentSrc || avatar?.src || null,
       accountLabel: avatar?.alt && !/avatar image/i.test(avatar.alt) ? avatar.alt : null
     };
@@ -212,56 +217,158 @@
   }
 
   function subscribedState(button) {
-    const host = button.closest("ytd-subscribe-button-renderer, yt-subscribe-button-view-model, [class*='subscribe-button']");
-    if (host?.hasAttribute("subscribed")) return true;
+    const host = button.closest?.("ytd-subscribe-button-renderer, yt-subscribe-button-view-model, [class*='subscribe-button']");
+    if (host?.hasAttribute("subscribed") || host?.classList.contains("subscribed")) return true;
     if (host?.getAttribute("subscribed") === "false") return false;
-    if (button.getAttribute("aria-pressed") === "true") return true;
-    if (button.getAttribute("aria-pressed") === "false") return false;
+    if (button.getAttribute?.("aria-pressed") === "true") return true;
+    if (button.getAttribute?.("aria-pressed") === "false") return false;
+
+    // YouTube's current view-model UI uses Filled for Subscribe and Tonal for
+    // Subscribed. Both kebab-case and CSS-module class variants exist in A/B tests.
+    const classes = `${button.className || ""} ${host?.className || ""}`;
+    if (/ytSpecButtonShapeNextTonal|yt-spec-button-shape-next--tonal/i.test(classes)) return true;
+    if (/ytSpecButtonShapeNextFilled|yt-spec-button-shape-next--filled/i.test(classes)) return false;
 
     const dataState = findBoolean(host?.data || host?.__data, ["subscribed", "isSubscribed"]);
     if (typeof dataState === "boolean") return dataState;
 
-    const label = `${button.getAttribute("aria-label") || ""} ${button.textContent || ""}`.toLocaleLowerCase();
+    const label = `${button.getAttribute?.("aria-label") || ""} ${button.textContent || ""}`.toLocaleLowerCase();
     const unsubscribeWords = ["unsubscribe", "subscribed", "abonné", "suscrito", "abonniert", "iscritto", "inscrito", "подписаны", "登録済み", "구독중", "已订阅", "已訂閱"];
     const subscribeWords = ["subscribe", "s’abonner", "s'abonner", "suscribirse", "abonnieren", "iscriviti", "inscrever", "подписаться", "チャンネル登録", "구독", "订阅", "訂閱"];
     if (unsubscribeWords.some((word) => label.includes(word))) return true;
     if (subscribeWords.some((word) => label.includes(word))) return false;
+
+    const scope = host || button.parentElement;
+    if (scope?.querySelector?.("#notification-preference-button, [aria-label*='notification' i]")) return true;
     return null;
   }
 
+  function buttonsInside(host) {
+    if (!host) return [];
+    const output = [...host.querySelectorAll("button")];
+    if (host.matches?.("button, paper-button")) output.unshift(host);
+    for (const shape of host.querySelectorAll("yt-button-shape, button-view-model, yt-animated-action")) {
+      if (shape.shadowRoot) output.push(...shape.shadowRoot.querySelectorAll("button, paper-button"));
+    }
+    if (host.shadowRoot) output.push(...host.shadowRoot.querySelectorAll("button, paper-button"));
+    return output;
+  }
+
   function subscribeButtons() {
-    const selectors = [
-      "#page-header ytd-subscribe-button-renderer button",
-      "#page-header yt-subscribe-button-view-model button",
-      "yt-page-header-view-model ytd-subscribe-button-renderer button",
-      "yt-page-header-view-model yt-subscribe-button-view-model button",
-      "ytd-c4-tabbed-header-renderer ytd-subscribe-button-renderer button",
-      "ytd-channel-tagline-renderer ytd-subscribe-button-renderer button",
-      "ytd-subscribe-button-renderer button",
-      "yt-subscribe-button-view-model button"
-    ];
     const output = [];
-    for (const selector of selectors) {
+    const add = (button) => {
+      if (button && visible(button) && !button.disabled && !output.includes(button)) output.push(button);
+    };
+
+    // Prefer the dedicated renderer/view-model. This works independently of
+    // YouTube's language and avoids accidentally choosing a Subscribe button
+    // from a recommended channel lower on the page.
+    const hostSelectors = [
+      "#page-header yt-subscribe-button-view-model",
+      "#page-header ytd-subscribe-button-renderer",
+      "yt-page-header-view-model yt-subscribe-button-view-model",
+      "yt-page-header-view-model ytd-subscribe-button-renderer",
+      "ytd-c4-tabbed-header-renderer yt-subscribe-button-view-model",
+      "ytd-c4-tabbed-header-renderer ytd-subscribe-button-renderer",
+      "#channel-header yt-subscribe-button-view-model",
+      "#channel-header ytd-subscribe-button-renderer",
+      "yt-subscribe-button-view-model",
+      "ytd-subscribe-button-renderer"
+    ];
+    for (const selector of hostSelectors) {
+      for (const host of document.querySelectorAll(selector)) buttonsInside(host).forEach(add);
+      if (output.length) return output;
+    }
+
+    const fallbackSelectors = [
+      "#subscribe-button-shape button",
+      "#subscribe-button button",
+      "#owner button[aria-label]",
+      "#page-header button[aria-label]",
+      "yt-page-header-view-model button[aria-label]"
+    ];
+    for (const selector of fallbackSelectors) {
       for (const button of document.querySelectorAll(selector)) {
-        if (visible(button) && !output.includes(button)) output.push(button);
+        const label = `${button.getAttribute("aria-label") || ""} ${button.textContent || ""}`.toLocaleLowerCase();
+        if (/subscri|suscrib|abonn|iscriv|inscrev|подпис|登録|구독|订阅|訂閱/i.test(label)) add(button);
       }
-      if (output.length) break;
+      if (output.length) return output;
     }
     return output;
   }
 
-  async function waitForSubscribeButton(timeoutMs = 15000) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const button = subscribeButtons()[0];
-      if (button) return button;
-      await sleep(250);
-    }
-    return null;
+  async function waitForSubscribeButton(timeoutMs = 30000) {
+    const immediate = subscribeButtons()[0];
+    if (immediate) return immediate;
+
+    return new Promise((resolve) => {
+      let finished = false;
+      const done = (button) => {
+        if (finished) return;
+        finished = true;
+        observer.disconnect();
+        clearInterval(interval);
+        clearTimeout(timeout);
+        resolve(button || null);
+      };
+      const check = () => {
+        const button = subscribeButtons()[0];
+        if (button) done(button);
+      };
+      const observer = new MutationObserver(check);
+      observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+      const interval = setInterval(check, 350);
+      const timeout = setTimeout(() => done(null), timeoutMs);
+      check();
+    });
   }
 
   function openConfirmationDialog() {
     return [...document.querySelectorAll("ytd-popup-container tp-yt-paper-dialog, tp-yt-paper-dialog, yt-dialog-view-model")].find(visible);
+  }
+
+  function dismissConsentBanner() {
+    const consent = [...document.querySelectorAll("button")].find((button) => {
+      const label = `${button.textContent || ""} ${button.getAttribute("aria-label") || ""}`.trim();
+      return /^(accept all|i agree|agree|accept|tout accepter|alle akzeptieren|aceptar todo)$/i.test(label);
+    });
+    if (consent && visible(consent)) consent.click();
+  }
+
+  function pageProblem() {
+    const text = document.body?.innerText?.toLocaleLowerCase() || "";
+    const botCheck = location.pathname.startsWith("/sorry") ||
+      /confirm (?:that )?you(?:'|’)re not a (?:bot|robot)|unusual traffic|robot check/.test(text) ||
+      Boolean(document.querySelector('iframe[src*="recaptcha"], #captcha-form'));
+    if (botCheck) return "YouTube is asking for a bot check. Complete it in the work tab, then retry this channel.";
+
+    const signInLink = document.querySelector('a[href*="accounts.google.com"], a[href*="/signin"]');
+    const avatarControl = document.querySelector("#avatar-btn, ytd-topbar-menu-button-renderer button, yt-img-shadow#avatar");
+    if (signInLink && !avatarControl) return "YouTube is signed out in the transfer tab.";
+    if (!/^\/(?:@|channel\/|c\/|user\/)/.test(location.pathname)) return "YouTube redirected away from the channel page.";
+    return null;
+  }
+
+  function activateButton(button) {
+    button.scrollIntoView({ block: "center", behavior: "auto" });
+    button.focus?.({ preventScroll: true });
+    const rect = button.getBoundingClientRect();
+    const eventOptions = {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      view: window,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2,
+      button: 0,
+      buttons: 1
+    };
+    button.dispatchEvent(new MouseEvent("mouseover", eventOptions));
+    button.dispatchEvent(new MouseEvent("mousedown", eventOptions));
+    button.dispatchEvent(new MouseEvent("mouseup", { ...eventOptions, buttons: 0 }));
+    // Native click creates exactly one click event while preserving YouTube's
+    // framework listeners. The pointer events above only prepare hover/focus.
+    button.click();
   }
 
   async function processChannel(message) {
@@ -279,32 +386,41 @@
     };
 
     try {
-      const info = pageInfo();
-      if (!info.signedIn) throw new Error("YouTube is signed out in the transfer tab.");
+      // Do not gate the click on avatar detection: YouTube uses several top-bar
+      // experiments where a signed-in account has no conventional avatar <img>.
+      // The subscribe control (or a resulting sign-in dialog) is authoritative.
+      await sleep(700);
+      dismissConsentBanner();
       const button = await waitForSubscribeButton();
       if (!button) {
+        const problem = pageProblem();
         const unavailable = /isn't available|not available|does not exist|terminated|unavailable/i.test(document.body.innerText);
-        throw new Error(unavailable ? "Channel is unavailable." : "Subscribe button was not found.");
+        throw new Error(problem || (unavailable ? "Channel is unavailable." : "Subscribe button was not found after waiting 30 seconds."));
       }
 
       const before = subscribedState(button);
       if (before === true) {
         result.status = "skipped";
       } else {
-        button.scrollIntoView({ block: "center", behavior: "auto" });
-        await sleep(150);
-        button.click();
+        await sleep(250);
+        activateButton(button);
 
-        const deadline = Date.now() + 7000;
+        const deadline = Date.now() + 10000;
         let subscribed = false;
         while (Date.now() < deadline) {
           const dialog = openConfirmationDialog();
           if (dialog) {
-            // Clicking an already-subscribed button opens YouTube's unsubscribe dialog.
-            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-            dialog.querySelector("#cancel-button button, [aria-label='Cancel']")?.click();
-            result.status = "skipped";
-            break;
+            const dialogText = dialog.textContent?.toLocaleLowerCase() || "";
+            if (/sign in|log in|iniciar sesión|se connecter|anmelden/i.test(dialogText)) {
+              throw new Error("YouTube requires you to sign in before subscribing.");
+            }
+            if (/unsubscribe|unsubscribing|cancel subscription|se désabonner|anular suscripción/i.test(dialogText)) {
+              // Clicking an already-subscribed button opens YouTube's unsubscribe dialog.
+              document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+              dialog.querySelector("#cancel-button button, [aria-label='Cancel']")?.click();
+              result.status = "skipped";
+              break;
+            }
           }
           const currentButton = subscribeButtons()[0] || button;
           if (subscribedState(currentButton) === true) {
