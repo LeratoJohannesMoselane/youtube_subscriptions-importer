@@ -255,6 +255,82 @@
     }, null, 2);
   }
 
+  function channelsToPack(channels, meta = {}) {
+    const normalized = dedupeChannels(channels);
+    return JSON.stringify({
+      format: "subflow-pack",
+      version: "1.0",
+      title: clean(meta.title) || "YouTube Subscription Pack",
+      description: clean(meta.description) || "",
+      creator: clean(meta.creator) || "",
+      createdAt: new Date().toISOString(),
+      channelCount: normalized.length,
+      subscriptions: normalized
+    }, null, 2);
+  }
+
+  function findEndOfCentralDirectory(view) {
+    const minimum = Math.max(0, view.byteLength - 65557);
+    for (let offset = view.byteLength - 22; offset >= minimum; offset -= 1) {
+      if (view.getUint32(offset, true) === 0x06054b50) return offset;
+    }
+    return -1;
+  }
+
+  async function inflateRaw(bytes) {
+    if (typeof DecompressionStream === "undefined") {
+      throw new Error("This browser cannot decompress Google Takeout ZIP files.");
+    }
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function extractTakeoutSubscriptionsZip(buffer) {
+    const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const eocd = findEndOfCentralDirectory(view);
+    if (eocd < 0) throw new Error("This ZIP file is invalid or uses an unsupported format.");
+
+    const entryCount = view.getUint16(eocd + 10, true);
+    let offset = view.getUint32(eocd + 16, true);
+    const decoder = new TextDecoder();
+    let target = null;
+
+    for (let index = 0; index < entryCount && offset + 46 <= view.byteLength; index += 1) {
+      if (view.getUint32(offset, true) !== 0x02014b50) break;
+      const compression = view.getUint16(offset + 10, true);
+      const compressedSize = view.getUint32(offset + 20, true);
+      const uncompressedSize = view.getUint32(offset + 24, true);
+      const nameLength = view.getUint16(offset + 28, true);
+      const extraLength = view.getUint16(offset + 30, true);
+      const commentLength = view.getUint16(offset + 32, true);
+      const localOffset = view.getUint32(offset + 42, true);
+      const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      if (/(?:^|\/)subscriptions\.csv$/i.test(name)) {
+        target = { compression, compressedSize, uncompressedSize, localOffset, name };
+        break;
+      }
+      offset += 46 + nameLength + extraLength + commentLength;
+    }
+
+    if (!target) throw new Error("No subscriptions.csv file was found inside this Google Takeout ZIP.");
+    if (view.getUint32(target.localOffset, true) !== 0x04034b50) throw new Error("The Takeout ZIP contains a damaged subscriptions.csv entry.");
+    const localNameLength = view.getUint16(target.localOffset + 26, true);
+    const localExtraLength = view.getUint16(target.localOffset + 28, true);
+    const dataStart = target.localOffset + 30 + localNameLength + localExtraLength;
+    const compressed = bytes.subarray(dataStart, dataStart + target.compressedSize);
+
+    let output;
+    if (target.compression === 0) output = compressed;
+    else if (target.compression === 8) output = await inflateRaw(compressed);
+    else throw new Error(`The Takeout ZIP uses unsupported compression method ${target.compression}.`);
+
+    if (target.uncompressedSize && output.byteLength !== target.uncompressedSize) {
+      throw new Error("The subscriptions.csv data inside this ZIP appears incomplete.");
+    }
+    return decoder.decode(output);
+  }
+
   function estimateDuration(count, settings) {
     const delay = Number(settings?.delayMs) || 2500;
     const batchSize = Math.max(1, Number(settings?.batchSize) || 25);
@@ -268,8 +344,10 @@
     channelKey,
     channelsToCsv,
     channelsToJson,
+    channelsToPack,
     dedupeChannels,
     estimateDuration,
+    extractTakeoutSubscriptionsZip,
     handleFromUrl,
     normalizeChannel,
     parseCsv,

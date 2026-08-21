@@ -15,7 +15,11 @@
     history: [],
     settings: { ...PRESETS.balanced, closeWorkTab: true },
     exportJob: null,
-    importJob: null
+    preflightJob: null,
+    importJob: null,
+    destinationAccount: null,
+    transferPlan: null,
+    receipts: []
   };
   let selected = new Set();
   let currentLibraryId = null;
@@ -215,26 +219,62 @@
   }
 
   function activeWorkExists() {
-    return ["launching", "running"].includes(state.exportJob?.status) || ["running", "paused"].includes(state.importJob?.status);
+    return ["launching", "running"].includes(state.exportJob?.status) ||
+      ["launching", "running"].includes(state.preflightJob?.status) ||
+      ["running", "paused"].includes(state.importJob?.status);
+  }
+
+  function renderAssurance() {
+    const account = state.destinationAccount;
+    $("#dashboard-destination-name").textContent = account?.name || account?.handle || "Destination not verified";
+    $("#dashboard-destination-handle").textContent = account
+      ? `${account.handle || "YouTube account"} · identity locked for this transfer`
+      : "Account Guard prevents wrong-account transfers.";
+    $("#verify-destination").textContent = account ? "Change account" : "Verify account";
+    $("#verify-destination").disabled = activeWorkExists();
+
+    const plan = state.transferPlan;
+    const validPlan = plan && plan.sourceLibraryId === state.library?.id &&
+      plan.destinationAccount?.fingerprint === account?.fingerprint;
+    const running = ["launching", "running"].includes(state.preflightJob?.status);
+    $("#assurance-result").hidden = !validPlan;
+    if (validPlan) {
+      $("#dashboard-plan-ready").textContent = formatNumber(plan.counts.ready);
+      $("#dashboard-plan-already").textContent = formatNumber(plan.counts.already);
+    }
+    $("#run-dashboard-preflight").disabled = !state.library?.channels?.length || !account || activeWorkExists();
+    $("#run-dashboard-preflight").textContent = running
+      ? `Analyzing… ${formatNumber(state.preflightJob?.count)} found`
+      : validPlan ? "Run preflight again" : "Run smart preflight";
   }
 
   function renderLaunch() {
-    const count = selected.size;
-    const confirmed = $("#destination-confirmed").checked;
+    const plan = state.transferPlan;
+    const validPlan = plan && plan.sourceLibraryId === state.library?.id &&
+      plan.destinationAccount?.fingerprint === state.destinationAccount?.fingerprint;
+    const readyKeys = new Set((validPlan ? plan.missing : []).map(channelKey));
+    const count = selectedChannels().filter((channel) => readyKeys.has(channelKey(channel))).length;
     const button = $("#start-transfer");
-    button.disabled = count === 0 || !confirmed || activeWorkExists();
+    button.disabled = count === 0 || !validPlan || activeWorkExists();
 
     if (!state.library) {
       $("#launch-title").textContent = "Select a source to begin";
       $("#launch-estimate").textContent = "Your transfer runs in a dedicated YouTube tab, so you can keep this page open.";
+    } else if (!state.destinationAccount) {
+      $("#launch-title").textContent = "Verify the destination account";
+      $("#launch-estimate").textContent = "Account Guard makes sure subscriptions go to the correct profile.";
+    } else if (!validPlan) {
+      $("#launch-title").textContent = "Run Smart preflight";
+      $("#launch-estimate").textContent = "Subflow will compare both accounts before making any changes.";
     } else if (!count) {
-      $("#launch-title").textContent = "Choose at least one channel";
-      $("#launch-estimate").textContent = "Use the checkboxes above to choose what moves to the new account.";
+      $("#launch-title").textContent = plan.counts.ready ? "No missing channels selected" : "Destination is already up to date";
+      $("#launch-estimate").textContent = plan.counts.ready ? "Select ready channels from the source list above." : "Every source channel was found at the destination.";
     } else {
-      $("#launch-title").textContent = `${formatNumber(count)} channel${count === 1 ? "" : "s"} ready to move`;
+      $("#launch-title").textContent = `${formatNumber(count)} verified-missing channel${count === 1 ? "" : "s"} ready`;
       const estimate = Core.estimateDuration(count, state.settings);
-      $("#launch-estimate").textContent = `Estimated time: ${formatDuration(estimate)} · duplicates are skipped automatically.`;
+      $("#launch-estimate").textContent = `Estimated time: ${formatDuration(estimate)} · ${formatNumber(plan.counts.already)} duplicates removed by preflight.`;
     }
+    renderAssurance();
   }
 
   function renderJob() {
@@ -270,9 +310,10 @@
     }
 
     const percent = job.total ? Math.round((job.index / job.total) * 100) : 0;
+    const rollback = job.mode === "rollback";
     if (job.status === "complete") icon.classList.add("complete");
-    $("#job-kicker").textContent = job.status === "paused" ? "Transfer paused" : job.status === "complete" ? "Transfer complete" : job.status === "cancelled" ? "Transfer cancelled" : "Transfer in progress";
-    $("#job-title").textContent = job.status === "complete" ? "Your subscriptions have moved" : job.status === "cancelled" ? "Transfer stopped" : "Moving your subscriptions";
+    $("#job-kicker").textContent = job.status === "paused" ? `${rollback ? "Rollback" : "Transfer"} paused` : job.status === "complete" ? `${rollback ? "Rollback" : "Transfer"} complete` : job.status === "cancelled" ? `${rollback ? "Rollback" : "Transfer"} cancelled` : `${rollback ? "Safe rollback" : "Transfer"} in progress`;
+    $("#job-title").textContent = job.status === "complete" ? (rollback ? "Migration changes were undone" : "Your subscriptions have moved") : job.status === "cancelled" ? "Job stopped" : rollback ? "Removing only receipt-added channels" : "Moving your subscriptions";
     $("#job-percent").textContent = `${percent}%`;
     $("#job-progress").style.width = `${percent}%`;
     $("#job-count").textContent = `${formatNumber(job.index)} of ${formatNumber(job.total)}`;
@@ -280,9 +321,11 @@
       ? (job.stats?.failed ? `${formatNumber(job.stats.failed)} channel${job.stats.failed === 1 ? "" : "s"} need a retry. ${job.lastError || ""}`.trim() : "All selected channels were processed.")
       : job.status === "paused"
         ? (job.error || "Paused safely. Resume whenever you're ready.")
-        : job.currentChannel?.channelName || "Finishing up…";
+        : `${job.currentChannel?.channelName || "Finishing up…"}${job.health?.state && job.health.state !== "healthy" ? ` · ${job.health.message}` : ""}`;
     $("#job-success").textContent = formatNumber(job.stats?.subscribed);
+    $("#job-success-label").textContent = rollback ? "removed" : "added";
     $("#job-skipped").textContent = formatNumber(job.stats?.skipped);
+    $("#job-skipped-label").textContent = rollback ? "already absent" : "already there";
     $("#job-failed").textContent = formatNumber(job.stats?.failed);
     $("#pause-job").textContent = job.status === "paused" ? "Resume" : "Pause";
     $("#retry-failed").hidden = job.status !== "complete" || !job.failures?.length;
@@ -301,7 +344,7 @@
     list.innerHTML = state.backups.map((backup) => `
       <article class="list-card">
         <div class="list-icon">${formatNumber(backup.channels.length)}</div>
-        <div><h3>${escapeHtml(backup.name)}</h3><p>${formatNumber(backup.channels.length)} channels · ${formatDate(backup.createdAt, true)}</p></div>
+        <div><h3>${escapeHtml(backup.name)}</h3><p>${formatNumber(backup.channels.length)} channels · ${formatDate(backup.createdAt, true)}</p>${backup.changes ? `<div class="result-pills"><span class="ok">+${formatNumber(backup.changes.added.length)} since last snapshot</span><span class="failed">−${formatNumber(backup.changes.removed.length)} removed</span></div>` : ""}</div>
         <div class="list-actions">
           <button class="button secondary small" data-restore-backup="${escapeHtml(backup.id)}">Use as source</button>
           <button class="icon-button" data-download-backup="${escapeHtml(backup.id)}" title="Download JSON" aria-label="Download JSON">↓</button>
@@ -314,21 +357,27 @@
     const list = $("#activity-list");
     $("#activity-empty").hidden = state.history.length > 0;
     list.hidden = state.history.length === 0;
-    list.innerHTML = state.history.map((entry) => `
-      <article class="list-card">
-        <div class="list-icon">✓</div>
-        <div>
-          <h3>Transferred ${formatNumber(entry.total)} subscriptions</h3>
-          <p>${formatDate(entry.completedAt, true)}</p>
-          <div class="result-pills">
-            <span class="ok">${formatNumber(entry.stats?.subscribed)} added</span>
-            <span class="skip">${formatNumber(entry.stats?.skipped)} skipped</span>
-            <span class="failed">${formatNumber(entry.stats?.failed)} failed</span>
+    list.innerHTML = state.history.map((entry) => {
+      const receipt = state.receipts.find((item) => item.id === (entry.receiptId || entry.id));
+      const rollback = entry.type === "rollback";
+      const canUndo = !rollback && receipt?.addedChannels?.length;
+      return `
+        <article class="list-card">
+          <div class="list-icon">${rollback ? "↶" : "✓"}</div>
+          <div>
+            <h3>${rollback ? "Rolled back" : "Transferred"} ${formatNumber(entry.total)} subscriptions</h3>
+            <p>${escapeHtml(entry.destinationAccount?.name || entry.destinationAccount?.handle || "YouTube destination")} · ${formatDate(entry.completedAt, true)}</p>
+            <div class="result-pills">
+              <span class="ok">${formatNumber(entry.stats?.subscribed)} ${rollback ? "removed" : "added"}</span>
+              <span class="skip">${formatNumber(entry.stats?.skipped)} unchanged</span>
+              <span class="ok">${formatNumber(entry.verificationRate ?? 0)}% verified</span>
+              <span class="failed">${formatNumber(entry.stats?.failed)} failed</span>
+            </div>
           </div>
-        </div>
-        <div class="list-actions">${entry.failures?.length ? `<button class="button secondary small" data-download-failures="${escapeHtml(entry.id)}">Download failures</button>` : ""}</div>
-        ${entry.failures?.length ? `<details class="activity-failures"><summary>View why ${formatNumber(entry.failures.length)} channel${entry.failures.length === 1 ? "" : "s"} failed</summary><div class="failure-log">${failureRows(entry.failures)}</div></details>` : ""}
-      </article>`).join("");
+          <div class="list-actions"><button class="button secondary small" data-download-receipt="${escapeHtml(entry.receiptId || entry.id)}">Verified receipt</button>${canUndo ? `<button class="button ghost danger small" data-rollback-receipt="${escapeHtml(receipt.id)}">Undo migration</button>` : ""}${entry.failures?.length ? `<button class="button secondary small" data-download-failures="${escapeHtml(entry.id)}">Failures</button>` : ""}</div>
+          ${entry.failures?.length ? `<details class="activity-failures"><summary>View why ${formatNumber(entry.failures.length)} channel${entry.failures.length === 1 ? "" : "s"} failed</summary><div class="failure-log">${failureRows(entry.failures)}</div></details>` : ""}
+        </article>`;
+    }).join("");
   }
 
   function renderSettings() {
@@ -364,8 +413,11 @@
     const failed = [];
     for (const file of files) {
       try {
-        const text = await file.text();
-        const channels = Core.parseImportText(text, file.name);
+        const isZip = file.name.toLocaleLowerCase().endsWith(".zip");
+        const text = isZip
+          ? await Core.extractTakeoutSubscriptionsZip(await file.arrayBuffer())
+          : await file.text();
+        const channels = Core.parseImportText(text, isZip ? "subscriptions.csv" : file.name);
         if (!channels.length) throw new Error("No YouTube channel links were found.");
         parsed.push(...channels);
       } catch (error) {
@@ -387,6 +439,7 @@
       source: "file"
     });
     state.library = response.library;
+    state.transferPlan = null;
     syncSelection(true);
     renderLibrary();
     toast(`${formatNumber(added || merged.length)} channel${(added || merged.length) === 1 ? "" : "s"} loaded${failed.length ? ` · ${failed.length} file failed` : ""}.`, "success");
@@ -526,7 +579,33 @@
       await request("OPEN_YOUTUBE");
       toast("Switch to the destination account, then return to Subflow.");
     });
-    $("#destination-confirmed").addEventListener("change", renderLaunch);
+    $("#verify-destination").addEventListener("click", async () => {
+      try {
+        $("#verify-destination").disabled = true;
+        $("#verify-destination").textContent = "Checking YouTube…";
+        const response = await request("VERIFY_DESTINATION_ACCOUNT");
+        state.destinationAccount = response.account;
+        state.transferPlan = null;
+        renderLaunch();
+        toast(`Account Guard locked ${response.account.name || response.account.handle || "the destination"}.`, "success");
+      } catch (error) {
+        toast(error.message, "error");
+      } finally {
+        $("#verify-destination").disabled = false;
+        renderAssurance();
+      }
+    });
+    $("#run-dashboard-preflight").addEventListener("click", async () => {
+      try {
+        const response = await request("START_PREFLIGHT");
+        state.preflightJob = response.job;
+        state.transferPlan = null;
+        renderLaunch();
+        toast("Smart preflight is comparing the destination account.");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
 
     $("#channel-search").addEventListener("input", (event) => {
       search = event.target.value.trim();
@@ -564,8 +643,21 @@
       downloadBackup({ ...state.library, name: `subflow-backup-${new Date().toISOString().slice(0, 10)}` });
       toast("JSON backup downloaded.", "success");
     });
+    $("#share-pack").addEventListener("click", () => {
+      const channels = selectedChannels();
+      if (!channels.length) return toast("Select at least one channel for the pack.", "error");
+      const title = prompt("Name this Subscription Pack:", "My YouTube channels");
+      if (!title) return;
+      const description = prompt("Optional description:", "A channel collection shared with Subflow") || "";
+      const pack = Core.channelsToPack(channels, { title, description });
+      download(pack, `${safeFilename(title)}.subflow`, "application/json");
+      toast(`Shareable pack created with ${formatNumber(channels.length)} channels.`, "success");
+    });
 
-    $("#start-transfer").addEventListener("click", () => queueTransfer(selectedChannels()));
+    $("#start-transfer").addEventListener("click", () => {
+      const ready = new Set((state.transferPlan?.missing || []).map(channelKey));
+      queueTransfer(selectedChannels().filter((channel) => ready.has(channelKey(channel))));
+    });
     $("#final-confirm").addEventListener("change", (event) => { $("#confirm-start").disabled = !event.target.checked; });
     $("#confirm-cancel").addEventListener("click", () => closeDialog($("#confirm-dialog")));
     $("#confirm-start").addEventListener("click", startPendingTransfer);
@@ -624,6 +716,7 @@
         if (restore) {
           const response = await request("RESTORE_BACKUP", { id: restore.dataset.restoreBackup });
           state.library = response.library;
+          state.transferPlan = null;
           syncSelection(true);
           renderLibrary();
           showView("transfer");
@@ -647,15 +740,44 @@
     $("#clear-history").addEventListener("click", async () => {
       await request("CLEAR_HISTORY");
       state.history = [];
+      state.receipts = [];
       renderActivity();
     });
-    $("#activity-list").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-download-failures]");
-      if (!button) return;
-      const entry = state.history.find((item) => item.id === button.dataset.downloadFailures);
-      if (!entry) return;
-      const channels = entry.failures.map((item) => item.channel);
-      download(Core.channelsToJson(channels, { note: "Channels that failed during a Subflow transfer" }), `subflow-failures-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+    $("#activity-list").addEventListener("click", async (event) => {
+      const failureButton = event.target.closest("[data-download-failures]");
+      const receiptButton = event.target.closest("[data-download-receipt]");
+      const rollbackButton = event.target.closest("[data-rollback-receipt]");
+      if (rollbackButton) {
+        const receipt = state.receipts.find((item) => item.id === rollbackButton.dataset.rollbackReceipt);
+        if (!receipt) return toast("The original receipt could not be found.", "error");
+        if (!confirm(`Undo this migration? Subflow will unsubscribe only the ${receipt.addedChannels.length} channels recorded as newly added in this receipt.`)) return;
+        if (prompt('Type UNDO to confirm. Existing subscriptions from before the migration are protected.') !== "UNDO") return;
+        try {
+          const response = await request("START_ROLLBACK", { receiptId: receipt.id });
+          state.importJob = response.job;
+          showView("transfer");
+          renderJob();
+          toast("Safe rollback started. Account Guard will stop it if the account changes.");
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      }
+      if (failureButton) {
+        const entry = state.history.find((item) => item.id === failureButton.dataset.downloadFailures);
+        if (!entry) return;
+        const channels = entry.failures.map((item) => item.channel);
+        download(Core.channelsToJson(channels, { note: "Channels that failed during a Subflow transfer" }), `subflow-failures-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+      }
+      if (receiptButton) {
+        try {
+          const response = await request("GET_RECEIPT", { id: receiptButton.dataset.downloadReceipt });
+          const receipt = response.receipt;
+          download(JSON.stringify(receipt, null, 2), `subflow-verified-receipt-${receipt.completedAt.slice(0, 10)}.json`, "application/json");
+          toast("Verified transfer receipt downloaded.", "success");
+        } catch (error) {
+          toast(error.message, "error");
+        }
+      }
     });
 
     $$('input[name="preset"]').forEach((input) => input.addEventListener("change", () => {
@@ -687,7 +809,11 @@
       if (changes.history) { state.history = changes.history.newValue || []; renderActivity(); }
       if (changes.settings) { state.settings = changes.settings.newValue || state.settings; renderSettings(); renderLaunch(); }
       if (changes.exportJob) { state.exportJob = changes.exportJob.newValue || null; renderJob(); renderLaunch(); }
+      if (changes.preflightJob) { state.preflightJob = changes.preflightJob.newValue || null; renderLaunch(); }
       if (changes.importJob) { state.importJob = changes.importJob.newValue || null; renderJob(); renderLaunch(); }
+      if (changes.destinationAccount) { state.destinationAccount = changes.destinationAccount.newValue || null; renderLaunch(); }
+      if (changes.transferPlan) { state.transferPlan = changes.transferPlan.newValue || null; renderLaunch(); }
+      if (changes.receipts) { state.receipts = changes.receipts.newValue || []; renderActivity(); }
     });
   }
 

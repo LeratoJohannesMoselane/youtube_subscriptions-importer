@@ -285,6 +285,22 @@ main { grid-column: 2; min-width: 0; }
 .confirm-check > span:last-child { display: flex; flex-direction: column; gap: 4px; }
 .confirm-check strong { font-size: 11px; }
 .confirm-check small { color: var(--soft); font-size: 9px; line-height: 1.4; }
+.account-guard { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 14px; border: 1px solid #d4dfda; border-radius: 12px; background: #f7fbf9; }
+.guard-shield { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: var(--teal); background: var(--teal-soft); }
+.guard-shield svg { width: 19px; height: 19px; }
+.account-guard > span:nth-child(2) { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.account-guard strong { overflow: hidden; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.account-guard small { color: var(--soft); font-size: 8px; }
+.assurance-card { display: grid; grid-template-columns: minmax(280px, 1fr) auto auto; align-items: center; gap: 24px; margin-top: 14px; padding: 20px 22px; border: 1px solid #d8d3f0; border-radius: var(--radius); background: linear-gradient(135deg, #fffdfa, #f8f6ff); box-shadow: var(--shadow); }
+.assurance-intro { display: flex; align-items: center; gap: 13px; }
+.assurance-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: 11px; color: white; background: linear-gradient(145deg, #8067da, #5f48bb); font-family: Georgia,serif; font-size: 17px; }
+.assurance-intro .section-kicker { margin-bottom: 3px; color: #6c54c7; }
+.assurance-intro h3 { margin: 0 0 3px; font-size: 13px; }
+.assurance-intro p:last-child { margin: 0; color: var(--muted); font-size: 9px; }
+.assurance-result { display: flex; gap: 16px; }
+.assurance-result span { display: flex; flex-direction: column; min-width: 72px; padding-left: 13px; border-left: 1px solid #ded9ef; }
+.assurance-result strong { color: #5f48bb; font-family: Georgia,serif; font-size: 20px; }
+.assurance-result small { color: var(--soft); font-size: 8px; }
 
 .launch-card { display: flex; align-items: center; justify-content: space-between; gap: 30px; margin-top: 38px; padding: 25px 28px; color: #e8f5f2; border-color: #173f3c; background: linear-gradient(135deg, #194743, #123633); box-shadow: 0 17px 42px rgba(17,54,51,.17); }
 .launch-card .section-kicker { margin-bottom: 6px; color: #66c6b6; }
@@ -314,6 +330,7 @@ main { grid-column: 2; min-width: 0; }
 .job-stats i.skip { background: var(--yellow); }
 .job-stats i.fail { background: var(--danger); }
 .job-stats b { color: var(--ink); }
+.job-stats em { font-style: normal; }
 .job-actions { display: flex; gap: 7px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e1ebe7; }
 .failure-panel { margin-top: 17px; padding: 18px; border: 1px solid #ebc9c1; border-radius: 13px; background: #fff9f7; }
 .failure-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
@@ -408,7 +425,9 @@ dialog h2 { margin: 0 0 10px; font-family: Georgia,serif; font-size: 28px; font-
 
 @media (max-width: 1050px) {
   .destination-card { grid-template-columns: 170px 1fr; }
-  .confirm-check { grid-column: 1 / -1; }
+  .confirm-check, .account-guard { grid-column: 1 / -1; }
+  .assurance-card { grid-template-columns: 1fr auto; }
+  .assurance-intro { grid-column: 1 / -1; }
   .channel-row { grid-template-columns: 30px 40px minmax(0,1fr) 80px; }
   .channel-url { display: none; }
   .preset-grid { grid-template-columns: repeat(2,1fr); }
@@ -428,7 +447,9 @@ dialog h2 { margin: 0 0 10px; font-family: Georgia,serif; font-size: 28px; font-
   .source-main .button { grid-column: 1 / -1; }
   .destination-card { grid-template-columns: 1fr; }
   .destination-visual { max-width: 220px; }
-  .confirm-check { grid-column: auto; }
+  .confirm-check, .account-guard { grid-column: auto; }
+  .assurance-card { grid-template-columns: 1fr; }
+  .assurance-result { justify-content: flex-start; }
   .library-head { align-items: flex-start; flex-direction: column; }
   .library-tools { flex-wrap: wrap; }
   .search-box { width: 100%; }

@@ -11,17 +11,22 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 - Unlimited subscription count (subject only to available local storage and YouTube's platform limits)
 - One-click scan from YouTube's **All subscriptions** page
 - Import one or several JSON, CSV, or TXT files and merge them automatically
-- Google Takeout `subscriptions.csv` support
+- Direct Google Takeout ZIP and `subscriptions.csv` support
+- **Account Guard** identifies and locks the destination account, then pauses if the account changes
+- **Smart Preflight** compares source and destination before making changes
+- Verified per-channel results and downloadable migration receipts
+- Safe receipt-based rollback that touches only channels added by that migration
+- Adaptive pacing, exponential slowdown, and a three-failure safety circuit breaker
+- Subscription Time Machine snapshots with added/removed channel diffs
+- Shareable `.subflow` Subscription Packs
 - Select all, select none, search, and per-channel selection
 - Safe, Balanced, Fast, and Custom pacing modes
 - Persistent background job with pause, resume, cancel, and crash recovery
-- Automatically skips channels that are already subscribed
-- Retry/download failed channels
-- Local JSON backups and CSV/JSON-compatible data model
+- Retry/download failed channels with detailed diagnostics
 - Local activity history
 - No analytics, account tokens, API keys, backend, or remote code
 - Compact toolbar popup for everyday transfers
-- Responsive full dashboard for channel selection, logs, backups, activity, and settings
+- Responsive full dashboard for channel selection, receipts, Time Machine, activity, and settings
 
 ## Install in Chrome
 
@@ -37,10 +42,12 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 1. Sign in to the **source/old account** on YouTube.
 2. Open Subflow and click **Scan YouTube**. A background YouTube tab visits `youtube.com/feed/channels`, scrolls until every channel is loaded, and saves a local snapshot.
 3. Open YouTube and switch to the **destination/new account**.
-4. Return to Subflow, choose the channels to move, and confirm the destination account.
-5. Click **Start transfer**. Keep Subflow's generated YouTube work tab open until the job completes.
+4. Return to Subflow and click **Verify active YouTube account**. Account Guard blocks the source account and locks the verified destination identity.
+5. Run **Smart Preflight**. Subflow scans the destination, removes channels that are already subscribed, and shows the exact change plan.
+6. Click **Start transfer**. Keep Subflow's generated YouTube work tab open until the job completes.
+7. Download the verified receipt, retry exceptions, or use receipt-based rollback if you need to undo only the channels this migration added.
 
-Subflow visits each channel in a dedicated tab and invokes YouTube's normal Subscribe interface. You can use other tabs while the transfer is running.
+Subflow reuses one dedicated YouTube tab and invokes YouTube's normal Subscribe interface. You can use other tabs while the transfer is running.
 
 ## Import a backup
 
@@ -48,9 +55,10 @@ Drop one or more files onto the source card, or click **Browse files**. Supporte
 
 - Subflow JSON backups
 - JSON arrays/objects containing channel IDs, handles, or URLs
-- Google Takeout's `subscriptions/subscriptions.csv`
+- Google Takeout ZIP files directly, or `subscriptions/subscriptions.csv`
 - CSV files with `Channel Id`, `Channel Url`, and/or `Channel Title` columns
 - Plain-text lists of channel IDs, handles, or channel URLs
+- Shareable `.subflow` Subscription Packs
 
 Duplicate channels are merged locally. Adding a file to an existing source merges it instead of discarding the current list.
 
@@ -82,7 +90,7 @@ Duplicate channels are merged locally. Adding a file to an existing source merge
 - `background/service-worker.js` owns persistent scan/transfer state, work tabs, alarms, backups, and job recovery.
 - `content/youtube.js` scans the YouTube subscriptions DOM and safely interacts with channel Subscribe buttons.
 - `shared/core.js` normalizes, parses, deduplicates, and exports channel data.
-- `chrome.storage.local` keeps lists, jobs, backups, settings, and history on the device.
+- `chrome.storage.local` keeps lists, account fingerprints, preflight plans, jobs, receipts, Time Machine snapshots, settings, and history on the device.
 
 The importer deliberately uses YouTube's visible UI instead of undocumented authenticated API requests. This is slower, but avoids collecting credentials or requiring a Google Cloud project.
 

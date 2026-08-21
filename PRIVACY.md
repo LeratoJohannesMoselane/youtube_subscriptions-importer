@@ -10,8 +10,9 @@ To provide subscription transfer functionality, Subflow processes:
 
 - Public YouTube channel names, IDs, handles, URLs, thumbnails, and displayed subscriber counts from your subscriptions page
 - Backup files that you explicitly select
-- Your selected channel list and transfer results
-- Local settings, backup snapshots, and activity history
+- Your selected channel list, preflight comparison, verified transfer results, and rollback receipts
+- The visible YouTube account name, handle, avatar URL, and a local account fingerprint used by Account Guard
+- Local settings, Time Machine snapshots, Subscription Packs, and activity history
 - The signed-in/signed-out state of the active YouTube session
 
 Subflow does **not** read or store your Google password, authentication cookies, payment information, private messages, watch history, or OAuth tokens.

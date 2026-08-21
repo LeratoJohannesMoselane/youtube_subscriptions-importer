@@ -23,17 +23,78 @@
       (rect.height > 0 || element.offsetHeight > 0);
   }
 
-  function pageInfo() {
+  function stableAvatarUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, location.origin);
+      url.search = "";
+      return url.toString().replace(/=s\d+(?:-c-k-c0x00ffffff-no-rj)?$/i, "").replace(/=w\d+-h\d+.*$/i, "");
+    } catch (_) {
+      return String(value).replace(/=s\d+.*$/i, "");
+    }
+  }
+
+  function quickAccountIdentity() {
     const avatarControl = document.querySelector("#avatar-btn, ytd-topbar-menu-button-renderer button, yt-img-shadow#avatar");
     const avatar = avatarControl?.querySelector?.("img") || document.querySelector("#avatar-btn img, ytd-topbar-menu-button-renderer img");
     const signIn = document.querySelector('a[href*="accounts.google.com/ServiceLogin"], a[href*="/signin"], ytd-button-renderer a[href*="accounts.google.com"]');
+    const avatarUrl = avatar?.currentSrc || avatar?.src || null;
+    const accountLabel = avatar?.alt && !/avatar image/i.test(avatar.alt) ? avatar.alt.trim() : null;
+    const avatarFingerprint = stableAvatarUrl(avatarUrl);
+    return {
+      signedIn: Boolean(avatarControl) || !signIn,
+      name: accountLabel,
+      handle: null,
+      avatarUrl,
+      avatarFingerprint,
+      fingerprint: avatarFingerprint || (accountLabel ? `name:${accountLabel.toLocaleLowerCase()}` : null)
+    };
+  }
+
+  function pageInfo() {
+    const account = quickAccountIdentity();
     return {
       url: location.href,
       title: document.title.replace(/\s*-\s*YouTube\s*$/i, "").trim(),
-      signedIn: Boolean(avatarControl) || !signIn,
-      avatarUrl: avatar?.currentSrc || avatar?.src || null,
-      accountLabel: avatar?.alt && !/avatar image/i.test(avatar.alt) ? avatar.alt : null
+      signedIn: account.signedIn,
+      avatarUrl: account.avatarUrl,
+      accountLabel: account.name,
+      account
     };
+  }
+
+  async function readAccountIdentity() {
+    const quick = quickAccountIdentity();
+    if (!quick.signedIn) return quick;
+    const existingName = document.querySelector("yt-multi-page-menu-section-renderer #account-name");
+    const existing = document.querySelector("ytd-active-account-header-renderer") || existingName?.closest("yt-multi-page-menu-section-renderer");
+    const avatarButton = document.querySelector("#avatar-btn, ytd-topbar-menu-button-renderer button");
+    let openedMenu = false;
+    if (!existing && avatarButton) {
+      avatarButton.click();
+      openedMenu = true;
+    }
+
+    let header = existing;
+    for (let attempt = 0; attempt < 30 && !header; attempt += 1) {
+      await sleep(100);
+      header = document.querySelector("ytd-active-account-header-renderer, yt-multi-page-menu-section-renderer");
+    }
+
+    const name = header?.querySelector("#account-name, yt-formatted-string#account-name")?.textContent?.replace(/\s+/g, " ").trim() || quick.name;
+    const handle = header?.querySelector("#channel-handle, yt-formatted-string#channel-handle")?.textContent?.trim() || null;
+    const menuAvatar = header?.querySelector("img");
+    const avatarUrl = menuAvatar?.currentSrc || menuAvatar?.src || quick.avatarUrl;
+    const avatarFingerprint = stableAvatarUrl(avatarUrl);
+    const fingerprint = handle
+      ? `handle:${handle.toLocaleLowerCase()}`
+      : avatarFingerprint || (name ? `name:${name.toLocaleLowerCase()}` : quick.fingerprint);
+
+    if (openedMenu) {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+      await sleep(100);
+    }
+    return { signedIn: true, name: name || "YouTube account", handle, avatarUrl, avatarFingerprint, fingerprint };
   }
 
   function deepFindChannelId(value, depth = 0, visited = new WeakSet()) {
@@ -131,7 +192,7 @@
     return [...document.querySelectorAll("ytd-continuation-item-renderer, tp-yt-paper-spinner, yt-spinner")].some(visible);
   }
 
-  async function scanSubscriptions(jobId) {
+  async function scanSubscriptions(jobId, mode = "export") {
     if (exportRunning) return;
     exportRunning = true;
     const startedAt = Date.now();
@@ -162,7 +223,7 @@
         const channels = rememberChannels();
         const height = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
         await send({
-          type: "EXPORT_PROGRESS",
+          type: mode === "preflight" ? "PREFLIGHT_PROGRESS" : "EXPORT_PROGRESS",
           jobId,
           count: channels.length,
           elapsedMs: Date.now() - startedAt
@@ -186,15 +247,17 @@
 
       const channels = rememberChannels();
       window.scrollTo({ top: 0, behavior: "auto" });
+      const account = await readAccountIdentity();
       await send({
-        type: "EXPORT_DONE",
+        type: mode === "preflight" ? "PREFLIGHT_DONE" : "EXPORT_DONE",
         jobId,
         channels,
-        page: pageInfo()
+        page: pageInfo(),
+        account
       });
     } catch (error) {
       await send({
-        type: "EXPORT_FAILED",
+        type: mode === "preflight" ? "PREFLIGHT_FAILED" : "EXPORT_FAILED",
         jobId,
         error: error?.message || "The subscriptions scan failed."
       });
@@ -371,6 +434,51 @@
     button.click();
   }
 
+  async function unsubscribeFromChannel(button, result) {
+    const before = subscribedState(button);
+    if (before === false) {
+      result.status = "skipped";
+      result.verified = true;
+      return;
+    }
+    if (before !== true) {
+      throw new Error("Rollback could not safely verify that this channel is subscribed. No click was made.");
+    }
+
+    await sleep(250);
+    activateButton(button);
+    let dialog = null;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      dialog = openConfirmationDialog();
+      if (dialog) break;
+      const menuItem = [...document.querySelectorAll("ytd-menu-popup-renderer tp-yt-paper-item, tp-yt-paper-listbox tp-yt-paper-item, [role='menuitem']")]
+        .find((item) => /unsubscribe|se désabonner|anular suscripción|abbestellen|подписк|登録解除/i.test(item.textContent || ""));
+      if (menuItem) {
+        menuItem.click();
+        await sleep(250);
+      }
+      await sleep(150);
+    }
+    if (!dialog) throw new Error("Rollback could not open YouTube's unsubscribe confirmation. No change was made.");
+
+    const confirm = dialog.querySelector("#confirm-button button, button[aria-label*='Unsubscribe' i]") ||
+      [...dialog.querySelectorAll("button")].find((item) => /unsubscribe|confirm|se désabonner|anular suscripción/i.test(item.textContent || ""));
+    if (!confirm) throw new Error("Rollback could not identify the unsubscribe confirmation button. No change was made.");
+    confirm.click();
+
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      const currentButton = subscribeButtons()[0] || button;
+      if (subscribedState(currentButton) === false) {
+        result.status = "success";
+        result.verified = true;
+        return;
+      }
+      await sleep(250);
+    }
+    throw new Error("YouTube did not verify the rollback. Check this channel manually.");
+  }
+
   async function processChannel(message) {
     const token = `${message.jobId}:${message.index}`;
     if (activeImportToken === token) return;
@@ -383,6 +491,7 @@
       channel: message.channel,
       status: "failed",
       error: null,
+      verified: false,
       pageUrl: location.href,
       pageTitle: document.title || null,
       diagnostic: null
@@ -393,6 +502,12 @@
       // experiments where a signed-in account has no conventional avatar <img>.
       // The subscribe control (or a resulting sign-in dialog) is authoritative.
       await sleep(700);
+      const activeAccount = quickAccountIdentity();
+      const expectedAccount = message.expectedAccount;
+      if (expectedAccount?.avatarFingerprint && activeAccount.avatarFingerprint &&
+          expectedAccount.avatarFingerprint !== activeAccount.avatarFingerprint) {
+        throw new Error(`Account Guard stopped the transfer: YouTube switched away from ${expectedAccount.name || expectedAccount.handle || "the verified destination account"}.`);
+      }
       dismissConsentBanner();
       const button = await waitForSubscribeButton();
       if (!button) {
@@ -401,12 +516,16 @@
         throw new Error(problem || (unavailable ? "Channel is unavailable." : "Subscribe button was not found after waiting 30 seconds."));
       }
 
-      const before = subscribedState(button);
-      if (before === true) {
-        result.status = "skipped";
+      if (message.action === "unsubscribe") {
+        await unsubscribeFromChannel(button, result);
       } else {
-        await sleep(250);
-        activateButton(button);
+        const before = subscribedState(button);
+        if (before === true) {
+          result.status = "skipped";
+          result.verified = true;
+        } else {
+          await sleep(250);
+          activateButton(button);
 
         const deadline = Date.now() + 10000;
         let subscribed = false;
@@ -422,6 +541,7 @@
               document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
               dialog.querySelector("#cancel-button button, [aria-label='Cancel']")?.click();
               result.status = "skipped";
+              result.verified = true;
               break;
             }
           }
@@ -433,13 +553,10 @@
           await sleep(250);
         }
         if (result.status !== "skipped") {
-          if (!subscribed && before === null) {
-            // The click completed without opening an unsubscribe dialog. YouTube can lag
-            // when updating localized labels, so accept the UI action as successful.
-            subscribed = true;
-          }
-          if (!subscribed) throw new Error("YouTube did not confirm the subscription. Try a slower speed.");
+          if (!subscribed) throw new Error("YouTube did not verify the subscription. Account state was left unchanged in the receipt; try Safe mode.");
           result.status = "success";
+          result.verified = true;
+        }
         }
       }
     } catch (error) {
@@ -467,8 +584,12 @@
       sendResponse(pageInfo());
       return false;
     }
+    if (message?.type === "GET_ACCOUNT_IDENTITY") {
+      readAccountIdentity().then(sendResponse).catch((error) => sendResponse({ signedIn: false, error: error.message }));
+      return true;
+    }
     if (message?.type === "START_EXPORT") {
-      scanSubscriptions(message.jobId);
+      scanSubscriptions(message.jobId, message.mode || "export");
       sendResponse({ accepted: true });
       return false;
     }

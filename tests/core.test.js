@@ -76,6 +76,55 @@ test("CSV and JSON exporters remain import-compatible", () => {
   assert.equal(csvRoundTrip[0].channelName, "Linus, Tech Tips");
 });
 
+test("Subflow packs are shareable and remain import-compatible", () => {
+  const pack = Core.channelsToPack([
+    { channelId: ID_ONE, channelName: "LTT" },
+    { channelUrl: "https://www.youtube.com/@mkbhd", channelName: "MKBHD" }
+  ], { title: "Tech essentials", description: "A test collection" });
+  const data = JSON.parse(pack);
+  assert.equal(data.format, "subflow-pack");
+  assert.equal(data.title, "Tech essentials");
+  assert.equal(Core.parseImportText(pack, "tech.subflow").length, 2);
+});
+
+function storedZip(filename, text) {
+  const name = Buffer.from(filename);
+  const data = Buffer.from(text);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(0, 8);
+  local.writeUInt32LE(data.length, 18);
+  local.writeUInt32LE(data.length, 22);
+  local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46);
+  central.writeUInt32LE(0x02014b50, 0);
+  central.writeUInt16LE(20, 4);
+  central.writeUInt16LE(20, 6);
+  central.writeUInt16LE(0, 10);
+  central.writeUInt32LE(data.length, 20);
+  central.writeUInt32LE(data.length, 24);
+  central.writeUInt16LE(name.length, 28);
+  central.writeUInt32LE(0, 42);
+  const centralOffset = local.length + name.length + data.length;
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(central.length + name.length, 12);
+  eocd.writeUInt32LE(centralOffset, 16);
+  return Buffer.concat([local, name, data, central, name, eocd]);
+}
+
+test("Google Takeout ZIP extraction finds nested subscriptions.csv", async () => {
+  const csv = `Channel Id,Channel Url,Channel Title\n${ID_ONE},https://www.youtube.com/channel/${ID_ONE},Linus Tech Tips`;
+  const zip = storedZip("Takeout/YouTube and YouTube Music/subscriptions/subscriptions.csv", csv);
+  const extracted = await Core.extractTakeoutSubscriptionsZip(zip);
+  const channels = Core.parseImportText(extracted, "subscriptions.csv");
+  assert.equal(channels.length, 1);
+  assert.equal(channels[0].channelId, ID_ONE);
+});
+
 test("duration estimate includes per-channel delay, page load time, and batch pauses", () => {
   assert.equal(Core.estimateDuration(50, { delayMs: 2500, batchSize: 25, batchPauseMs: 15000 }), 230000);
   assert.equal(Core.estimateDuration(0, {}), 0);

@@ -38,8 +38,8 @@
       <div class="progress"><span id="job-progress"></span></div>
       <div class="status-copy"><b id="job-count">0 of 0</b><span id="job-current">Preparing YouTube…</span></div>
       <div class="mini-stats" id="job-stats">
-        <span><i class="ok"></i><b id="job-success">0</b> added</span>
-        <span><i class="skip"></i><b id="job-skipped">0</b> skipped</span>
+        <span><i class="ok"></i><b id="job-success">0</b> <em id="job-success-label">added</em></span>
+        <span><i class="skip"></i><b id="job-skipped">0</b> <em id="job-skipped-label">skipped</em></span>
         <span><i class="fail"></i><b id="job-failed">0</b> failed</span>
       </div>
       <div class="job-actions">
@@ -69,10 +69,10 @@
           <span class="choice-icon file">
             <svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 13h5m-5 4h5"/></svg>
           </span>
-          <span><strong>Import backup</strong><small>JSON, CSV, or TXT</small></span>
+          <span><strong>Import backup</strong><small>Takeout ZIP, JSON, CSV</small></span>
           <b>+</b>
         </button>
-        <input id="file-input" type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" multiple hidden>
+        <input id="file-input" type="file" accept=".json,.csv,.txt,.zip,.subflow,text/plain,application/json,text/csv,application/zip" multiple hidden>
       </section>
 
       <section class="ready-source" id="source-ready" hidden>
@@ -91,18 +91,35 @@
       <div class="step-label"><span>2</span><div><strong>Destination account</strong><small>Confirm the active YouTube account</small></div></div>
 
       <section class="destination-card">
-        <div class="destination-row">
+        <div class="destination-row" id="destination-unverified">
           <span class="account-icon">NEW</span>
-          <div><strong>Switch to the receiving account</strong><small>Subflow uses the account active on YouTube.</small></div>
-          <button class="icon-button" id="open-youtube" title="Open YouTube" aria-label="Open YouTube">
+          <div><strong>Identify the receiving account</strong><small>Account Guard prevents transfers to the wrong profile.</small></div>
+          <button class="icon-button" id="open-youtube" title="Open YouTube to switch accounts" aria-label="Open YouTube">
             <svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-8 8M10 5H5v14h14v-5"/></svg>
           </button>
         </div>
-        <label class="confirm-row">
-          <input type="checkbox" id="destination-confirmed">
-          <span class="checkbox"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/></svg></span>
-          <span>I'm on the destination account</span>
-        </label>
+        <div class="verified-account" id="destination-verified" hidden>
+          <span class="account-avatar" id="destination-avatar">D</span>
+          <div><small>Verified destination</small><strong id="destination-name">YouTube account</strong><em id="destination-handle">Account locked</em></div>
+          <span class="guard-badge">Guarded</span>
+        </div>
+        <button class="verify-button" id="verify-account">
+          <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/></svg>
+          <span id="verify-account-label">Verify active YouTube account</span>
+        </button>
+      </section>
+
+      <section class="preflight-card" id="preflight-card">
+        <div id="preflight-empty">
+          <div><strong>Smart preflight</strong><small>Find what is already there before changing anything.</small></div>
+          <button class="button secondary small" id="run-preflight" disabled>Analyze</button>
+        </div>
+        <div id="preflight-running" hidden><span class="spinner"></span><div><strong>Analyzing destination…</strong><small><span id="preflight-count">0</span> subscriptions found</small></div></div>
+        <div id="preflight-ready" hidden>
+          <div class="plan-stat ready"><strong id="plan-ready">0</strong><small>ready to add</small></div>
+          <div class="plan-stat"><strong id="plan-already">0</strong><small>already there</small></div>
+          <span class="plan-check">✓</span>
+        </div>
       </section>
 
       <label class="speed-row">
@@ -130,7 +147,7 @@
     <button class="footer-link" id="open-activity">Activity</button>
     <span>•</span>
     <button class="footer-link" id="open-settings">Settings</button>
-    <b>v1.1.0</b>
+    <b>v1.2.0</b>
   </footer>
 
   <div class="toast" id="toast" hidden></div>

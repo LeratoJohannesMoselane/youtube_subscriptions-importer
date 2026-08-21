@@ -11,7 +11,11 @@
     library: null,
     settings: { ...PRESETS.balanced, closeWorkTab: true },
     exportJob: null,
-    importJob: null
+    preflightJob: null,
+    importJob: null,
+    destinationAccount: null,
+    transferPlan: null,
+    receipts: []
   };
   let toastTimer = null;
 
@@ -51,7 +55,9 @@
   }
 
   function activeWork() {
-    return ["launching", "running"].includes(state.exportJob?.status) || ["running", "paused"].includes(state.importJob?.status);
+    return ["launching", "running"].includes(state.exportJob?.status) ||
+      ["launching", "running"].includes(state.preflightJob?.status) ||
+      ["running", "paused"].includes(state.importJob?.status);
   }
 
   function latestFailures(job) {
@@ -66,19 +72,66 @@
     $("#source-ready").hidden = !library;
     if (library) {
       $("#library-count").textContent = formatNumber(library.channels.length);
-      $("#library-meta").textContent = `${library.source === "youtube-scan" ? "YouTube scan" : "Backup file"} · ${formatDate(library.createdAt)}`;
+      const sourceLabel = library.account?.name || library.account?.handle || (library.source === "youtube-scan" ? "YouTube scan" : "Backup file");
+      $("#library-meta").textContent = `${sourceLabel} · ${formatDate(library.createdAt)}`;
     }
     renderLaunch();
   }
 
+  function renderDestination() {
+    const account = state.destinationAccount;
+    $("#destination-unverified").hidden = Boolean(account);
+    $("#destination-verified").hidden = !account;
+    $("#verify-account").disabled = activeWork();
+    $("#verify-account-label").textContent = account ? "Verify a different account" : "Verify active YouTube account";
+    if (account) {
+      $("#destination-name").textContent = account.name || "YouTube account";
+      $("#destination-handle").textContent = account.handle || "Identity locked for this transfer";
+      const avatar = $("#destination-avatar");
+      avatar.textContent = (account.name || account.handle || "D").replace(/^@/, "").charAt(0).toLocaleUpperCase();
+      if (account.avatarUrl) {
+        const image = document.createElement("img");
+        image.src = account.avatarUrl;
+        image.alt = "";
+        image.referrerPolicy = "no-referrer";
+        avatar.replaceChildren(image);
+      }
+    }
+  }
+
+  function renderPreflight() {
+    const job = state.preflightJob;
+    const plan = state.transferPlan;
+    const running = ["launching", "running"].includes(job?.status);
+    const validPlan = plan && plan.sourceLibraryId === state.library?.id &&
+      plan.destinationAccount?.fingerprint === state.destinationAccount?.fingerprint;
+    $("#preflight-empty").hidden = running || Boolean(validPlan);
+    $("#preflight-running").hidden = !running;
+    $("#preflight-ready").hidden = !validPlan;
+    $("#run-preflight").disabled = !state.library?.channels?.length || !state.destinationAccount || activeWork();
+    $("#preflight-count").textContent = formatNumber(job?.count);
+    if (validPlan) {
+      $("#plan-ready").textContent = formatNumber(plan.counts.ready);
+      $("#plan-already").textContent = formatNumber(plan.counts.already);
+    }
+    if (job?.status === "failed" && !validPlan) {
+      $("#preflight-empty").hidden = false;
+      $("#preflight-empty small").textContent = job.error || "Analysis failed. Try again.";
+    }
+  }
+
   function renderLaunch() {
-    const count = state.library?.channels?.length || 0;
-    const confirmed = $("#destination-confirmed").checked;
+    const plan = state.transferPlan;
+    const planValid = plan && plan.sourceLibraryId === state.library?.id &&
+      plan.destinationAccount?.fingerprint === state.destinationAccount?.fingerprint;
+    const count = planValid ? plan.counts.ready : 0;
     const button = $("#start-transfer");
-    button.disabled = !count || !confirmed || activeWork();
-    if (!count) $("#transfer-estimate").textContent = "Choose a source to begin";
-    else if (!confirmed) $("#transfer-estimate").textContent = "Confirm the destination account";
-    else $("#transfer-estimate").textContent = `${formatNumber(count)} channels · ${formatDuration(Core.estimateDuration(count, state.settings))}`;
+    button.disabled = !count || !planValid || activeWork();
+    if (!state.library?.channels?.length) $("#transfer-estimate").textContent = "Choose a source to begin";
+    else if (!state.destinationAccount) $("#transfer-estimate").textContent = "Verify the destination account";
+    else if (!planValid) $("#transfer-estimate").textContent = "Run Smart preflight first";
+    else if (!count) $("#transfer-estimate").textContent = "Destination is already up to date";
+    else $("#transfer-estimate").textContent = `${formatNumber(count)} missing · ${formatDuration(Core.estimateDuration(count, state.settings))}`;
     $("#speed-select").value = state.settings.preset || "custom";
   }
 
@@ -118,15 +171,18 @@
     }
 
     const percent = job.total ? Math.round((job.index / job.total) * 100) : 0;
+    const rollback = job.mode === "rollback";
     if (job.status === "complete") icon.classList.add("complete");
-    $("#job-kicker").textContent = job.status === "paused" ? "Transfer paused" : job.status === "complete" ? "Transfer complete" : job.status === "cancelled" ? "Transfer stopped" : "Transfer in progress";
-    $("#job-title").textContent = job.status === "complete" ? "Subscriptions processed" : job.currentChannel?.channelName || "Moving subscriptions";
+    $("#job-kicker").textContent = job.status === "paused" ? `${rollback ? "Rollback" : "Transfer"} paused` : job.status === "complete" ? `${rollback ? "Rollback" : "Transfer"} complete` : job.status === "cancelled" ? "Job stopped" : rollback ? "Safe rollback" : "Transfer in progress";
+    $("#job-title").textContent = job.status === "complete" ? (rollback ? "Migration safely undone" : "Subscriptions processed") : job.currentChannel?.channelName || (rollback ? "Undoing migration" : "Moving subscriptions");
     $("#job-percent").textContent = `${percent}%`;
     $("#job-progress").style.width = `${percent}%`;
     $("#job-count").textContent = `${formatNumber(job.index)} of ${formatNumber(job.total)}`;
-    $("#job-current").textContent = job.error || (job.status === "complete" ? "Transfer finished" : job.currentChannel?.channelName || "Finishing…");
+    $("#job-current").textContent = job.error || (job.status === "complete" ? "Transfer finished" : `${job.currentChannel?.channelName || "Finishing…"}${job.health?.state && job.health.state !== "healthy" ? ` · ${job.health.message}` : ""}`);
     $("#job-success").textContent = formatNumber(job.stats?.subscribed);
+    $("#job-success-label").textContent = rollback ? "removed" : "added";
     $("#job-skipped").textContent = formatNumber(job.stats?.skipped);
+    $("#job-skipped-label").textContent = rollback ? "absent" : "skipped";
     $("#job-failed").textContent = formatNumber(job.stats?.failed);
     $("#pause-job").textContent = job.status === "paused" ? "Resume" : "Pause";
     $("#retry-failed").hidden = job.status !== "complete" || !job.failures?.length;
@@ -141,6 +197,8 @@
 
   function renderAll() {
     renderSource();
+    renderDestination();
+    renderPreflight();
     renderJob();
     renderLaunch();
   }
@@ -157,7 +215,10 @@
     const errors = [];
     for (const file of files) {
       try {
-        const parsed = Core.parseImportText(await file.text(), file.name);
+        const text = file.name.toLocaleLowerCase().endsWith(".zip")
+          ? await Core.extractTakeoutSubscriptionsZip(await file.arrayBuffer())
+          : await file.text();
+        const parsed = Core.parseImportText(text, file.name.endsWith(".zip") ? "subscriptions.csv" : file.name);
         if (!parsed.length) throw new Error("no channels found");
         channels.push(...parsed);
       } catch (error) {
@@ -173,7 +234,8 @@
       source: "file"
     });
     state.library = response.library;
-    renderSource();
+    state.transferPlan = null;
+    renderAll();
     toast(`${formatNumber(merged.length)} subscriptions loaded.`);
   }
 
@@ -233,7 +295,33 @@
     $("#open-youtube").addEventListener("click", async () => {
       try { await request("OPEN_YOUTUBE"); } catch (error) { toast(error.message, true); }
     });
-    $("#destination-confirmed").addEventListener("change", renderLaunch);
+    $("#verify-account").addEventListener("click", async () => {
+      const button = $("#verify-account");
+      button.disabled = true;
+      $("#verify-account-label").textContent = "Checking YouTube…";
+      try {
+        const response = await request("VERIFY_DESTINATION_ACCOUNT");
+        state.destinationAccount = response.account;
+        state.transferPlan = null;
+        renderAll();
+        toast(`Account Guard locked ${response.account.name || response.account.handle || "the destination account"}.`);
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        button.disabled = false;
+        renderDestination();
+      }
+    });
+    $("#run-preflight").addEventListener("click", async () => {
+      try {
+        const response = await request("START_PREFLIGHT");
+        state.preflightJob = response.job;
+        state.transferPlan = null;
+        renderAll();
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
 
     $("#speed-select").addEventListener("change", async (event) => {
       const preset = event.target.value;
@@ -249,7 +337,7 @@
       }
     });
 
-    $("#start-transfer").addEventListener("click", () => startTransfer(state.library?.channels || []));
+    $("#start-transfer").addEventListener("click", () => startTransfer(state.transferPlan?.missing || []));
     $("#pause-job").addEventListener("click", async () => {
       try {
         const type = state.importJob?.status === "paused" ? "RESUME_IMPORT" : "PAUSE_IMPORT";
@@ -268,8 +356,8 @@
     });
     $("#retry-failed").addEventListener("click", () => {
       const failed = state.importJob?.failures?.map((item) => item.channel) || [];
-      if (!$("#destination-confirmed").checked) {
-        toast("Confirm the destination account below before retrying.", true);
+      if (!state.destinationAccount || !state.transferPlan) {
+        toast("Verify the destination and run Smart preflight before retrying.", true);
         $("#setup-flow").hidden = false;
         $("#setup-flow").scrollIntoView({ behavior: "smooth" });
         return;
@@ -282,7 +370,11 @@
       if (changes.library) state.library = changes.library.newValue || null;
       if (changes.settings) state.settings = changes.settings.newValue || state.settings;
       if (changes.exportJob) state.exportJob = changes.exportJob.newValue || null;
+      if (changes.preflightJob) state.preflightJob = changes.preflightJob.newValue || null;
       if (changes.importJob) state.importJob = changes.importJob.newValue || null;
+      if (changes.destinationAccount) state.destinationAccount = changes.destinationAccount.newValue || null;
+      if (changes.transferPlan) state.transferPlan = changes.transferPlan.newValue || null;
+      if (changes.receipts) state.receipts = changes.receipts.newValue || [];
       renderAll();
     });
   }

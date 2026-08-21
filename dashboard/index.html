@@ -23,7 +23,7 @@
         </button>
         <button class="nav-item" data-view="backups">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 8.5A4.5 4.5 0 0 1 9.5 4a5.5 5.5 0 0 1 5.3 4H16a4 4 0 0 1 0 8H7a4 4 0 0 1-2-7.5Z"/><path d="m9 13 3-3 3 3m-3-3v9"/></svg>
-          Backups
+          Time Machine
           <span class="nav-count" id="backup-nav-count">0</span>
         </button>
         <button class="nav-item" data-view="activity">
@@ -41,7 +41,7 @@
         <strong>Local & private</strong>
         <p>Your subscription data never leaves this browser.</p>
       </div>
-      <p class="version">Subflow v1.1.0</p>
+      <p class="version">Subflow v1.2.0</p>
     </aside>
 
     <main>
@@ -88,8 +88,8 @@
             <div class="job-meta">
               <p><strong id="job-count">0 of 0</strong><span id="job-current">Preparing YouTube…</span></p>
               <div class="job-stats" id="job-stats">
-                <span><i class="success"></i><b id="job-success">0</b> added</span>
-                <span><i class="skip"></i><b id="job-skipped">0</b> already there</span>
+                <span><i class="success"></i><b id="job-success">0</b> <em id="job-success-label">added</em></span>
+                <span><i class="skip"></i><b id="job-skipped">0</b> <em id="job-skipped-label">already there</em></span>
                 <span><i class="fail"></i><b id="job-failed">0</b> failed</span>
               </div>
             </div>
@@ -126,10 +126,10 @@
             <div class="source-divider"><span>or use a backup</span></div>
             <button class="dropzone" id="dropzone">
               <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v5h14v-5"/></svg>
-              <span><strong>Drop backup files here</strong><small>JSON, CSV, TXT · multiple files welcome</small></span>
+              <span><strong>Drop backup files here</strong><small>Takeout ZIP, JSON, CSV, TXT, .subflow</small></span>
               <b>Browse files</b>
             </button>
-            <input id="file-input" type="file" accept=".json,.csv,.txt,text/plain,application/json,text/csv" multiple hidden>
+            <input id="file-input" type="file" accept=".json,.csv,.txt,.zip,.subflow,text/plain,application/json,text/csv,application/zip" multiple hidden>
           </section>
 
           <section class="library-card" id="library-card" hidden>
@@ -141,6 +141,7 @@
               </div>
               <div class="library-actions">
                 <button class="button secondary small" id="add-files">Add files</button>
+                <button class="button secondary small" id="share-pack">Create shareable pack</button>
                 <button class="button secondary small" id="rescan">Scan again</button>
                 <button class="icon-button" id="library-menu" title="Download backup" aria-label="Download backup">
                   <svg viewBox="0 0 24 24"><path d="M12 4v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
@@ -186,11 +187,23 @@
                 Open YouTube to switch account
               </button>
             </div>
-            <label class="confirm-check">
-              <input type="checkbox" id="destination-confirmed">
-              <span class="fake-check"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/></svg></span>
-              <span><strong>I'm on the destination account</strong><small>Subscriptions will be added to the active YouTube account.</small></span>
-            </label>
+            <div class="account-guard" id="dashboard-account-guard">
+              <span class="guard-shield"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/></svg></span>
+              <span><strong id="dashboard-destination-name">Destination not verified</strong><small id="dashboard-destination-handle">Account Guard prevents wrong-account transfers.</small></span>
+              <button class="button secondary small" id="verify-destination">Verify account</button>
+            </div>
+          </section>
+
+          <section class="assurance-card" id="assurance-card">
+            <div class="assurance-intro">
+              <span class="assurance-icon">A</span>
+              <div><p class="section-kicker">Subflow Assurance</p><h3>Know exactly what will change</h3><p>Scan the destination first. Subflow removes duplicates before it clicks anything.</p></div>
+            </div>
+            <div class="assurance-result" id="assurance-result" hidden>
+              <span><strong id="dashboard-plan-ready">0</strong><small>ready to add</small></span>
+              <span><strong id="dashboard-plan-already">0</strong><small>already there</small></span>
+            </div>
+            <button class="button primary" id="run-dashboard-preflight">Run smart preflight</button>
           </section>
 
           <section class="launch-card">
@@ -210,8 +223,8 @@
       <section class="view" id="view-backups">
         <div class="content-wrap narrow">
           <section class="page-title">
-            <div><p class="eyebrow"><span>↗</span> Your data, your files</p><h1>Backups</h1><p>Snapshots stay in local extension storage until you delete them.</p></div>
-            <button class="button primary" id="backup-current">Save current source</button>
+            <div><p class="eyebrow"><span>↗</span> Subscription Time Machine</p><h1>Snapshots</h1><p>See what changed over time and restore any earlier subscription list.</p></div>
+            <button class="button primary" id="backup-current">Save snapshot now</button>
           </section>
           <div class="list-stack" id="backup-list"></div>
           <div class="empty-state" id="backup-empty">
