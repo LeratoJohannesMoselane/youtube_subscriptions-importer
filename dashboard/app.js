@@ -1,0 +1,634 @@
+(() => {
+  "use strict";
+
+  const Core = globalThis.SubflowCore;
+  const PAGE_SIZE = 50;
+  const PRESETS = {
+    safe: { preset: "safe", delayMs: 4000, batchSize: 20, batchPauseMs: 25000 },
+    balanced: { preset: "balanced", delayMs: 2500, batchSize: 25, batchPauseMs: 15000 },
+    fast: { preset: "fast", delayMs: 1200, batchSize: 35, batchPauseMs: 10000 }
+  };
+
+  let state = {
+    library: null,
+    backups: [],
+    history: [],
+    settings: { ...PRESETS.balanced, closeWorkTab: true },
+    exportJob: null,
+    importJob: null
+  };
+  let selected = new Set();
+  let currentLibraryId = null;
+  let search = "";
+  let page = 1;
+  let pendingChannels = null;
+  let settingsTimer = null;
+
+  const $ = (selector, parent = document) => parent.querySelector(selector);
+  const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
+
+  async function request(type, payload = {}) {
+    const response = await chrome.runtime.sendMessage({ type, ...payload });
+    if (!response?.ok) throw new Error(response?.error || "Subflow could not complete that request.");
+    return response;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function channelKey(channel) {
+    return Core.channelKey(channel);
+  }
+
+  function toast(message, kind = "") {
+    const element = document.createElement("div");
+    element.className = `toast ${kind}`;
+    element.textContent = message;
+    $("#toast-region").append(element);
+    setTimeout(() => {
+      element.style.opacity = "0";
+      element.style.transform = "translateY(8px)";
+      setTimeout(() => element.remove(), 220);
+    }, 4200);
+  }
+
+  function formatNumber(value) {
+    return new Intl.NumberFormat(undefined).format(Number(value) || 0);
+  }
+
+  function formatDate(value, detailed = false) {
+    if (!value) return "Unknown date";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Unknown date";
+    return new Intl.DateTimeFormat(undefined, detailed
+      ? { dateStyle: "medium", timeStyle: "short" }
+      : { dateStyle: "medium" }).format(date);
+  }
+
+  function formatDuration(milliseconds) {
+    const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+    if (seconds < 60) return `about ${seconds} seconds`;
+    const minutes = Math.ceil(seconds / 60);
+    if (minutes < 60) return `about ${minutes} minute${minutes === 1 ? "" : "s"}`;
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    return `about ${hours}h${remainder ? ` ${remainder}m` : ""}`;
+  }
+
+  function syncSelection(force = false) {
+    const library = state.library;
+    if (!library) {
+      selected = new Set();
+      currentLibraryId = null;
+      return;
+    }
+    if (force || currentLibraryId !== library.id) {
+      selected = new Set(library.channels.map(channelKey).filter(Boolean));
+      currentLibraryId = library.id;
+      search = "";
+      page = 1;
+      $("#channel-search").value = "";
+    } else {
+      const valid = new Set(library.channels.map(channelKey));
+      selected = new Set([...selected].filter((key) => valid.has(key)));
+    }
+  }
+
+  function selectedChannels() {
+    return (state.library?.channels || []).filter((channel) => selected.has(channelKey(channel)));
+  }
+
+  function filteredChannels() {
+    const channels = state.library?.channels || [];
+    if (!search) return channels;
+    const query = search.toLocaleLowerCase();
+    return channels.filter((channel) => [
+      channel.channelName,
+      channel.channelHandle,
+      channel.channelId,
+      channel.channelUrl
+    ].some((value) => String(value || "").toLocaleLowerCase().includes(query)));
+  }
+
+  function renderLibrary() {
+    const library = state.library;
+    $("#source-empty").hidden = Boolean(library);
+    $("#library-card").hidden = !library;
+
+    if (!library) {
+      renderLaunch();
+      return;
+    }
+
+    $("#library-count").textContent = formatNumber(library.channels.length);
+    $("#library-meta").textContent = `${library.source === "youtube-scan" ? "Scanned from YouTube" : "Loaded from backup"} · ${formatDate(library.createdAt, true)}`;
+    $("#selected-count").textContent = formatNumber(selected.size);
+
+    const filtered = filteredChannels();
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+    page = Math.min(page, totalPages);
+    const start = (page - 1) * PAGE_SIZE;
+    const channels = filtered.slice(start, start + PAGE_SIZE);
+    const table = $("#channel-table");
+
+    if (!channels.length) {
+      table.innerHTML = '<div class="table-empty">No channels match your search.</div>';
+    } else {
+      table.innerHTML = channels.map((channel) => {
+        const key = channelKey(channel);
+        const initial = (channel.channelName || "?").trim().charAt(0).toLocaleUpperCase();
+        const avatar = channel.thumbnailUrl
+          ? `<img class="channel-avatar" src="${escapeHtml(channel.thumbnailUrl)}" alt="" referrerpolicy="no-referrer">`
+          : `<span class="channel-avatar fallback">${escapeHtml(initial)}</span>`;
+        return `
+          <label class="channel-row" role="row">
+            <input type="checkbox" data-channel-key="${escapeHtml(key)}" ${selected.has(key) ? "checked" : ""} aria-label="Select ${escapeHtml(channel.channelName)}">
+            ${avatar}
+            <span class="channel-name"><strong>${escapeHtml(channel.channelName)}</strong><small>${escapeHtml(channel.channelHandle || channel.channelId || "YouTube channel")}</small></span>
+            <span class="channel-url">${escapeHtml(channel.channelUrl.replace("https://www.youtube.com/", "youtube.com/"))}</span>
+            <span class="channel-state">Ready</span>
+          </label>`;
+      }).join("");
+    }
+
+    const pagination = $("#pagination");
+    pagination.hidden = totalPages <= 1;
+    $("#page-label").textContent = `Page ${page} of ${totalPages}`;
+    $("#page-prev").disabled = page <= 1;
+    $("#page-next").disabled = page >= totalPages;
+    renderLaunch();
+  }
+
+  function activeWorkExists() {
+    return ["launching", "running"].includes(state.exportJob?.status) || ["running", "paused"].includes(state.importJob?.status);
+  }
+
+  function renderLaunch() {
+    const count = selected.size;
+    const confirmed = $("#destination-confirmed").checked;
+    const button = $("#start-transfer");
+    button.disabled = count === 0 || !confirmed || activeWorkExists();
+
+    if (!state.library) {
+      $("#launch-title").textContent = "Select a source to begin";
+      $("#launch-estimate").textContent = "Your transfer runs in a dedicated YouTube tab, so you can keep this page open.";
+    } else if (!count) {
+      $("#launch-title").textContent = "Choose at least one channel";
+      $("#launch-estimate").textContent = "Use the checkboxes above to choose what moves to the new account.";
+    } else {
+      $("#launch-title").textContent = `${formatNumber(count)} channel${count === 1 ? "" : "s"} ready to move`;
+      const estimate = Core.estimateDuration(count, state.settings);
+      $("#launch-estimate").textContent = `Estimated time: ${formatDuration(estimate)} · duplicates are skipped automatically.`;
+    }
+  }
+
+  function renderJob() {
+    const card = $("#job-card");
+    const importJob = state.importJob;
+    const exportJob = state.exportJob;
+    const importActive = importJob && ["running", "paused", "complete", "cancelled"].includes(importJob.status);
+    const exportActive = exportJob && ["launching", "running", "complete", "failed"].includes(exportJob.status);
+    const importNewer = importActive && (!exportActive || new Date(importJob.updatedAt) >= new Date(exportJob.updatedAt));
+    const job = importNewer ? importJob : exportActive ? exportJob : null;
+
+    card.hidden = !job;
+    if (!job) return;
+
+    const icon = $("#job-icon");
+    icon.className = "job-icon";
+    $("#job-stats").hidden = !importNewer;
+    $("#pause-job").hidden = !importNewer || !["running", "paused"].includes(job.status);
+    $("#cancel-job").hidden = !importNewer || !["running", "paused"].includes(job.status);
+    $("#retry-failed").hidden = true;
+
+    if (!importNewer) {
+      icon.classList.add(job.status === "complete" ? "complete" : "scanning");
+      $("#job-kicker").textContent = job.status === "failed" ? "Scan needs attention" : job.status === "complete" ? "Source captured" : "Scanning source account";
+      $("#job-title").textContent = job.status === "failed" ? "YouTube scan stopped" : job.status === "complete" ? `${formatNumber(job.count)} subscriptions ready` : "Reading every subscription";
+      $("#job-percent").textContent = job.status === "complete" ? "100%" : "…";
+      $("#job-progress").style.width = job.status === "complete" ? "100%" : "42%";
+      $("#job-count").textContent = `${formatNumber(job.count)} found`;
+      $("#job-current").textContent = job.error || (job.status === "complete" ? "The source list is ready below." : "Keep the YouTube work tab open.");
+      return;
+    }
+
+    const percent = job.total ? Math.round((job.index / job.total) * 100) : 0;
+    if (job.status === "complete") icon.classList.add("complete");
+    $("#job-kicker").textContent = job.status === "paused" ? "Transfer paused" : job.status === "complete" ? "Transfer complete" : job.status === "cancelled" ? "Transfer cancelled" : "Transfer in progress";
+    $("#job-title").textContent = job.status === "complete" ? "Your subscriptions have moved" : job.status === "cancelled" ? "Transfer stopped" : "Moving your subscriptions";
+    $("#job-percent").textContent = `${percent}%`;
+    $("#job-progress").style.width = `${percent}%`;
+    $("#job-count").textContent = `${formatNumber(job.index)} of ${formatNumber(job.total)}`;
+    $("#job-current").textContent = job.status === "complete"
+      ? "All selected channels were processed."
+      : job.status === "paused"
+        ? "Paused safely. Resume whenever you're ready."
+        : job.currentChannel?.channelName || "Finishing up…";
+    $("#job-success").textContent = formatNumber(job.stats?.subscribed);
+    $("#job-skipped").textContent = formatNumber(job.stats?.skipped);
+    $("#job-failed").textContent = formatNumber(job.stats?.failed);
+    $("#pause-job").textContent = job.status === "paused" ? "Resume" : "Pause";
+    $("#retry-failed").hidden = job.status !== "complete" || !job.failures?.length;
+  }
+
+  function renderBackups() {
+    const list = $("#backup-list");
+    $("#backup-nav-count").textContent = formatNumber(state.backups.length);
+    $("#backup-empty").hidden = state.backups.length > 0;
+    list.hidden = state.backups.length === 0;
+    list.innerHTML = state.backups.map((backup) => `
+      <article class="list-card">
+        <div class="list-icon">${formatNumber(backup.channels.length)}</div>
+        <div><h3>${escapeHtml(backup.name)}</h3><p>${formatNumber(backup.channels.length)} channels · ${formatDate(backup.createdAt, true)}</p></div>
+        <div class="list-actions">
+          <button class="button secondary small" data-restore-backup="${escapeHtml(backup.id)}">Use as source</button>
+          <button class="icon-button" data-download-backup="${escapeHtml(backup.id)}" title="Download JSON" aria-label="Download JSON">↓</button>
+          <button class="icon-button" data-delete-backup="${escapeHtml(backup.id)}" title="Delete backup" aria-label="Delete backup">×</button>
+        </div>
+      </article>`).join("");
+  }
+
+  function renderActivity() {
+    const list = $("#activity-list");
+    $("#activity-empty").hidden = state.history.length > 0;
+    list.hidden = state.history.length === 0;
+    list.innerHTML = state.history.map((entry) => `
+      <article class="list-card">
+        <div class="list-icon">✓</div>
+        <div>
+          <h3>Transferred ${formatNumber(entry.total)} subscriptions</h3>
+          <p>${formatDate(entry.completedAt, true)}</p>
+          <div class="result-pills">
+            <span class="ok">${formatNumber(entry.stats?.subscribed)} added</span>
+            <span class="skip">${formatNumber(entry.stats?.skipped)} skipped</span>
+            <span class="failed">${formatNumber(entry.stats?.failed)} failed</span>
+          </div>
+        </div>
+        <div class="list-actions">${entry.failures?.length ? `<button class="button secondary small" data-download-failures="${escapeHtml(entry.id)}">Download failures</button>` : ""}</div>
+      </article>`).join("");
+  }
+
+  function renderSettings() {
+    const settings = state.settings;
+    const preset = settings.preset || "custom";
+    const radio = $(`input[name="preset"][value="${preset}"]`);
+    if (radio) radio.checked = true;
+    $("#custom-settings").hidden = preset !== "custom";
+    $("#delay-ms").value = settings.delayMs;
+    $("#batch-size").value = settings.batchSize;
+    $("#batch-pause-ms").value = settings.batchPauseMs;
+    $("#close-work-tab").checked = settings.closeWorkTab !== false;
+  }
+
+  function renderAll() {
+    syncSelection();
+    renderLibrary();
+    renderJob();
+    renderBackups();
+    renderActivity();
+    renderSettings();
+  }
+
+  async function loadState() {
+    const response = await request("GET_STATE");
+    state = response.state;
+    renderAll();
+  }
+
+  async function handleFiles(files) {
+    if (!files.length) return;
+    const parsed = [];
+    const failed = [];
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        const channels = Core.parseImportText(text, file.name);
+        if (!channels.length) throw new Error("No YouTube channel links were found.");
+        parsed.push(...channels);
+      } catch (error) {
+        failed.push(`${file.name}: ${error.message}`);
+      }
+    }
+
+    if (!parsed.length) {
+      toast(failed[0] || "No YouTube channels were found in those files.", "error");
+      return;
+    }
+
+    const existing = state.library?.channels || [];
+    const merged = Core.dedupeChannels([...existing, ...parsed]);
+    const added = merged.length - existing.length;
+    const response = await request("SAVE_LIBRARY", {
+      channels: merged,
+      name: files.length === 1 ? files[0].name : `${files.length} merged backup files`,
+      source: "file"
+    });
+    state.library = response.library;
+    syncSelection(true);
+    renderLibrary();
+    toast(`${formatNumber(added || merged.length)} channel${(added || merged.length) === 1 ? "" : "s"} loaded${failed.length ? ` · ${failed.length} file failed` : ""}.`, "success");
+  }
+
+  function safeFilename(value) {
+    return String(value || "subflow-backup").toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "subflow-backup";
+  }
+
+  function download(content, filename, type) {
+    const blob = new Blob([content], { type });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadBackup(backup) {
+    const json = Core.channelsToJson(backup.channels, { backupName: backup.name });
+    download(json, `${safeFilename(backup.name)}.json`, "application/json");
+  }
+
+  function showView(name) {
+    $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.view === name));
+    $$(".view").forEach((view) => view.classList.toggle("active", view.id === `view-${name}`));
+    $("#breadcrumb-current").textContent = name.charAt(0).toUpperCase() + name.slice(1);
+    document.body.classList.remove("menu-open");
+    history.replaceState(null, "", `#${name}`);
+  }
+
+  function openDialog(dialog) {
+    dialog.showModal();
+    document.body.classList.add("dialog-open");
+  }
+
+  function closeDialog(dialog) {
+    dialog.close();
+    document.body.classList.remove("dialog-open");
+  }
+
+  function queueTransfer(channels) {
+    pendingChannels = channels;
+    $("#confirm-copy").textContent = `Subflow will process ${formatNumber(channels.length)} channel${channels.length === 1 ? "" : "s"} on the YouTube account currently active in Chrome.`;
+    $("#final-confirm").checked = false;
+    $("#confirm-start").disabled = true;
+    openDialog($("#confirm-dialog"));
+  }
+
+  async function startPendingTransfer() {
+    if (!pendingChannels?.length) return;
+    const channels = pendingChannels;
+    closeDialog($("#confirm-dialog"));
+    try {
+      const response = await request("START_IMPORT", { channels, settings: state.settings });
+      state.importJob = response.job;
+      renderJob();
+      renderLaunch();
+      $("#job-card").scrollIntoView({ behavior: "smooth", block: "center" });
+      toast("Transfer started in a dedicated YouTube tab.", "success");
+    } catch (error) {
+      toast(error.message, "error");
+    } finally {
+      pendingChannels = null;
+    }
+  }
+
+  async function saveSettings(settings) {
+    clearTimeout(settingsTimer);
+    state.settings = { ...state.settings, ...settings };
+    renderLaunch();
+    $("#settings-saved").textContent = "Saving…";
+    settingsTimer = setTimeout(async () => {
+      try {
+        const response = await request("UPDATE_SETTINGS", { settings: state.settings });
+        state.settings = response.settings;
+        $("#settings-saved").textContent = "All changes saved";
+      } catch (error) {
+        $("#settings-saved").textContent = "Could not save changes";
+        toast(error.message, "error");
+      }
+    }, 250);
+  }
+
+  function bindEvents() {
+    $$(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
+    $("#mobile-menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
+
+    $("#help-button").addEventListener("click", () => openDialog($("#help-dialog")));
+    $("#help-close").addEventListener("click", () => closeDialog($("#help-dialog")));
+    $$("dialog").forEach((dialog) => dialog.addEventListener("close", () => document.body.classList.remove("dialog-open")));
+    $("#help-dialog").addEventListener("click", (event) => {
+      if (event.target === $("#help-dialog")) closeDialog($("#help-dialog"));
+    });
+
+    const fileInput = $("#file-input");
+    $("#dropzone").addEventListener("click", () => fileInput.click());
+    $("#add-files").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", async () => {
+      await handleFiles([...fileInput.files]);
+      fileInput.value = "";
+    });
+
+    const dropzone = $("#dropzone");
+    ["dragenter", "dragover"].forEach((type) => dropzone.addEventListener(type, (event) => {
+      event.preventDefault();
+      dropzone.classList.add("dragging");
+    }));
+    ["dragleave", "drop"].forEach((type) => dropzone.addEventListener(type, (event) => {
+      event.preventDefault();
+      dropzone.classList.remove("dragging");
+    }));
+    dropzone.addEventListener("drop", (event) => handleFiles([...event.dataTransfer.files]));
+
+    const scan = async () => {
+      try {
+        const response = await request("START_EXPORT");
+        state.exportJob = response.job;
+        renderJob();
+        renderLaunch();
+        toast("Scanning the source account in a YouTube tab.");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    };
+    $("#scan-youtube").addEventListener("click", scan);
+    $("#rescan").addEventListener("click", scan);
+
+    $("#open-youtube").addEventListener("click", async () => {
+      await request("OPEN_YOUTUBE");
+      toast("Switch to the destination account, then return to Subflow.");
+    });
+    $("#destination-confirmed").addEventListener("change", renderLaunch);
+
+    $("#channel-search").addEventListener("input", (event) => {
+      search = event.target.value.trim();
+      page = 1;
+      renderLibrary();
+    });
+    $("#channel-table").addEventListener("change", (event) => {
+      const checkbox = event.target.closest("input[data-channel-key]");
+      if (!checkbox) return;
+      if (checkbox.checked) selected.add(checkbox.dataset.channelKey);
+      else selected.delete(checkbox.dataset.channelKey);
+      $("#selected-count").textContent = formatNumber(selected.size);
+      renderLaunch();
+    });
+    $("#select-all").addEventListener("click", () => {
+      (state.library?.channels || []).forEach((channel) => selected.add(channelKey(channel)));
+      renderLibrary();
+    });
+    $("#select-none").addEventListener("click", () => {
+      selected.clear();
+      renderLibrary();
+    });
+    $("#page-prev").addEventListener("click", () => { page -= 1; renderLibrary(); });
+    $("#page-next").addEventListener("click", () => { page += 1; renderLibrary(); });
+
+    $("#clear-library").addEventListener("click", async () => {
+      if (!confirm("Clear the current source list? Saved backups will not be deleted.")) return;
+      await request("CLEAR_LIBRARY");
+      state.library = null;
+      syncSelection(true);
+      renderLibrary();
+    });
+    $("#library-menu").addEventListener("click", () => {
+      if (!state.library) return;
+      downloadBackup({ ...state.library, name: `subflow-backup-${new Date().toISOString().slice(0, 10)}` });
+      toast("JSON backup downloaded.", "success");
+    });
+
+    $("#start-transfer").addEventListener("click", () => queueTransfer(selectedChannels()));
+    $("#final-confirm").addEventListener("change", (event) => { $("#confirm-start").disabled = !event.target.checked; });
+    $("#confirm-cancel").addEventListener("click", () => closeDialog($("#confirm-dialog")));
+    $("#confirm-start").addEventListener("click", startPendingTransfer);
+
+    $("#pause-job").addEventListener("click", async () => {
+      try {
+        const type = state.importJob?.status === "paused" ? "RESUME_IMPORT" : "PAUSE_IMPORT";
+        const response = await request(type);
+        state.importJob = response.job;
+        renderJob();
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+    $("#cancel-job").addEventListener("click", async () => {
+      if (!confirm("Cancel this transfer? Channels already added will stay subscribed.")) return;
+      const response = await request("CANCEL_IMPORT");
+      state.importJob = response.job;
+      renderJob();
+      renderLaunch();
+    });
+    $("#retry-failed").addEventListener("click", () => {
+      const failures = state.importJob?.failures?.map((item) => item.channel) || [];
+      if (failures.length) queueTransfer(failures);
+    });
+
+    $("#backup-current").addEventListener("click", async () => {
+      try {
+        const response = await request("SAVE_BACKUP", {
+          name: `Manual backup · ${new Date().toLocaleString()}`,
+          channels: state.library?.channels || []
+        });
+        state.backups = [response.backup, ...state.backups];
+        renderBackups();
+        toast("Backup saved locally.", "success");
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+    $("#backup-list").addEventListener("click", async (event) => {
+      const restore = event.target.closest("[data-restore-backup]");
+      const downloadButton = event.target.closest("[data-download-backup]");
+      const remove = event.target.closest("[data-delete-backup]");
+      try {
+        if (restore) {
+          const response = await request("RESTORE_BACKUP", { id: restore.dataset.restoreBackup });
+          state.library = response.library;
+          syncSelection(true);
+          renderLibrary();
+          showView("transfer");
+          toast("Backup is ready as your source.", "success");
+        }
+        if (downloadButton) {
+          const backup = state.backups.find((item) => item.id === downloadButton.dataset.downloadBackup);
+          if (backup) downloadBackup(backup);
+        }
+        if (remove) {
+          if (!confirm("Delete this local backup?")) return;
+          await request("DELETE_BACKUP", { id: remove.dataset.deleteBackup });
+          state.backups = state.backups.filter((item) => item.id !== remove.dataset.deleteBackup);
+          renderBackups();
+        }
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
+
+    $("#clear-history").addEventListener("click", async () => {
+      await request("CLEAR_HISTORY");
+      state.history = [];
+      renderActivity();
+    });
+    $("#activity-list").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-download-failures]");
+      if (!button) return;
+      const entry = state.history.find((item) => item.id === button.dataset.downloadFailures);
+      if (!entry) return;
+      const channels = entry.failures.map((item) => item.channel);
+      download(Core.channelsToJson(channels, { note: "Channels that failed during a Subflow transfer" }), `subflow-failures-${new Date().toISOString().slice(0, 10)}.json`, "application/json");
+    });
+
+    $$('input[name="preset"]').forEach((input) => input.addEventListener("change", () => {
+      const preset = input.value;
+      $("#custom-settings").hidden = preset !== "custom";
+      if (PRESETS[preset]) saveSettings({ ...PRESETS[preset], closeWorkTab: $("#close-work-tab").checked });
+      else saveSettings({ preset: "custom" });
+    }));
+    ["#delay-ms", "#batch-size", "#batch-pause-ms"].forEach((selector) => $(selector).addEventListener("input", () => {
+      saveSettings({
+        preset: "custom",
+        delayMs: Number($("#delay-ms").value),
+        batchSize: Number($("#batch-size").value),
+        batchPauseMs: Number($("#batch-pause-ms").value)
+      });
+      $('input[name="preset"][value="custom"]').checked = true;
+      $("#custom-settings").hidden = false;
+    }));
+    $("#close-work-tab").addEventListener("change", (event) => saveSettings({ closeWorkTab: event.target.checked }));
+
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes.library) {
+        state.library = changes.library.newValue || null;
+        syncSelection(true);
+        renderLibrary();
+      }
+      if (changes.backups) { state.backups = changes.backups.newValue || []; renderBackups(); }
+      if (changes.history) { state.history = changes.history.newValue || []; renderActivity(); }
+      if (changes.settings) { state.settings = changes.settings.newValue || state.settings; renderSettings(); renderLaunch(); }
+      if (changes.exportJob) { state.exportJob = changes.exportJob.newValue || null; renderJob(); renderLaunch(); }
+      if (changes.importJob) { state.importJob = changes.importJob.newValue || null; renderJob(); renderLaunch(); }
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    const initialView = location.hash.slice(1);
+    showView(["transfer", "backups", "activity", "settings"].includes(initialView) ? initialView : "transfer");
+    try {
+      await loadState();
+    } catch (error) {
+      toast(`Subflow could not load: ${error.message}`, "error");
+    }
+  }
+
+  init();
+})();
