@@ -315,6 +315,23 @@ main { grid-column: 2; min-width: 0; }
 .job-stats i.fail { background: var(--danger); }
 .job-stats b { color: var(--ink); }
 .job-actions { display: flex; gap: 7px; margin-top: 18px; padding-top: 16px; border-top: 1px solid #e1ebe7; }
+.failure-panel { margin-top: 17px; padding: 18px; border: 1px solid #ebc9c1; border-radius: 13px; background: #fff9f7; }
+.failure-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.failure-panel-head .section-kicker { margin-bottom: 4px; color: var(--danger); }
+.failure-panel-head h3 { margin: 0; font-size: 13px; }
+.failure-log { max-height: 270px; overflow: auto; border: 1px solid #ecdcd7; border-radius: 10px; background: white; }
+.failure-row { display: grid; grid-template-columns: 25px minmax(130px, .55fr) minmax(220px, 1.45fr); gap: 10px; align-items: start; padding: 11px 12px; border-bottom: 1px solid #f0e5e1; }
+.failure-row:last-child { border-bottom: 0; }
+.failure-index { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: var(--danger); background: var(--coral-soft); font-size: 8px; font-weight: 850; }
+.failure-channel { min-width: 0; }
+.failure-channel strong, .failure-channel small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.failure-channel strong { margin-bottom: 4px; font-size: 10px; }
+.failure-channel small { color: var(--soft); font-size: 8px; }
+.failure-reason { margin: 0; color: #8f4539; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.failure-reason small { display: block; margin-top: 3px; color: var(--soft); font-family: Inter, ui-sans-serif, sans-serif; font-size: 8px; }
+.activity-failures { grid-column: 2 / -1; margin-top: 3px; }
+.activity-failures summary { color: var(--danger); cursor: pointer; font-size: 9px; font-weight: 750; }
+.activity-failures .failure-log { margin-top: 10px; max-height: 220px; }
 
 .page-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 30px; margin-bottom: 40px; }
 .page-title h1 { font-size: 55px; }
@@ -421,6 +438,8 @@ dialog h2 { margin: 0 0 10px; font-family: Georgia,serif; font-size: 28px; font-
   .launch-card, .page-title { align-items: flex-start; flex-direction: column; }
   .launch-card .button { width: 100%; }
   .job-meta { align-items: flex-start; flex-direction: column; }
+  .failure-row { grid-template-columns: 24px 1fr; }
+  .failure-reason { grid-column: 2; }
   .custom-settings { grid-template-columns: 1fr; }
 }
 

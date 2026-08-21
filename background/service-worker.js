@@ -207,7 +207,8 @@ async function startImport(channels, settingsInput) {
     updatedAt: nowIso(),
     completedAt: null,
     error: null,
-    lastError: null
+    lastError: null,
+    blockedFailure: null
   };
 
   const tab = await chrome.tabs.create({ url: "about:blank", active: false });
@@ -302,6 +303,15 @@ async function handleChannelResult(message, sender) {
     job.phase = "blocked";
     job.error = failureMessage;
     job.lastError = failureMessage;
+    job.blockedFailure = {
+      channel: job.channels[job.index],
+      error: failureMessage,
+      at: nowIso(),
+      pageUrl: message.pageUrl || null,
+      pageTitle: message.pageTitle || null,
+      diagnostic: message.diagnostic || null,
+      blocked: true
+    };
     job.updatedAt = nowIso();
     await chrome.alarms.clear(WATCHDOG_ALARM);
     await chrome.storage.local.set({ importJob: job });
@@ -321,7 +331,11 @@ async function handleChannelResult(message, sender) {
     job.lastError = failureMessage;
     job.failures.push({
       channel: job.channels[job.index],
-      error: failureMessage
+      error: failureMessage,
+      at: nowIso(),
+      pageUrl: message.pageUrl || null,
+      pageTitle: message.pageTitle || null,
+      diagnostic: message.diagnostic || null
     });
   }
 
@@ -399,6 +413,7 @@ async function resumeImport() {
   job.status = "running";
   job.phase = "transitioning";
   job.error = null;
+  job.blockedFailure = null;
   job.updatedAt = nowIso();
   await chrome.storage.local.set({ importJob: job });
   await setBadge(`${job.index}/${job.total}`, "#FF6B4A");

@@ -41,7 +41,7 @@
         <strong>Local & private</strong>
         <p>Your subscription data never leaves this browser.</p>
       </div>
-      <p class="version">Subflow v1.0.1</p>
+      <p class="version">Subflow v1.0.2</p>
     </aside>
 
     <main>
@@ -98,6 +98,16 @@
               <button class="button ghost danger small" id="cancel-job">Cancel transfer</button>
               <button class="button secondary small" id="retry-failed" hidden>Retry failed</button>
             </div>
+            <section class="failure-panel" id="job-failure-panel" hidden>
+              <div class="failure-panel-head">
+                <div>
+                  <p class="section-kicker">Failure log</p>
+                  <h3 id="failure-log-title">Why channels failed</h3>
+                </div>
+                <button class="button secondary small" id="copy-failure-log">Copy log</button>
+              </div>
+              <div class="failure-log" id="job-failure-log"></div>
+            </section>
           </section>
 
           <div class="step-heading">

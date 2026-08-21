@@ -382,7 +382,10 @@
       index: message.index,
       channel: message.channel,
       status: "failed",
-      error: null
+      error: null,
+      pageUrl: location.href,
+      pageTitle: document.title || null,
+      diagnostic: null
     };
 
     try {
@@ -442,6 +445,14 @@
     } catch (error) {
       result.status = "failed";
       result.error = error?.message || "Subscription failed.";
+      result.pageUrl = location.href;
+      result.pageTitle = document.title || null;
+      result.diagnostic = {
+        readyState: document.readyState,
+        visibility: document.visibilityState,
+        subscribeHosts: document.querySelectorAll("yt-subscribe-button-view-model, ytd-subscribe-button-renderer").length,
+        candidateButtons: subscribeButtons().length
+      };
     } finally {
       // Keep the pacing timer in the stable YouTube renderer tab. This is more
       // reliable than relying on a Manifest V3 service worker to stay awake.

@@ -81,6 +81,55 @@
     return `about ${hours}h${remainder ? ` ${remainder}m` : ""}`;
   }
 
+  function jobFailures(job) {
+    const failures = [...(job?.failures || [])];
+    if (job?.status === "paused" && job.error) {
+      failures.push(job.blockedFailure || {
+        channel: job.currentChannel,
+        error: job.error,
+        at: job.updatedAt,
+        blocked: true,
+        pageUrl: job.currentChannel?.channelUrl
+      });
+    }
+    return failures;
+  }
+
+  function failureRows(failures) {
+    return failures.map((failure, index) => {
+      const channel = failure.channel || {};
+      const page = failure.pageTitle || failure.pageUrl || channel.channelUrl || "No page details";
+      const time = failure.at ? formatDate(failure.at, true) : "Time not recorded";
+      const diagnostic = failure.diagnostic
+        ? ` · DOM ${failure.diagnostic.readyState || "?"}/${failure.diagnostic.visibility || "?"} · ${failure.diagnostic.subscribeHosts ?? "?"} host(s), ${failure.diagnostic.candidateButtons ?? "?"} button(s)`
+        : "";
+      return `
+        <div class="failure-row">
+          <span class="failure-index">${index + 1}</span>
+          <span class="failure-channel"><strong>${escapeHtml(channel.channelName || "Unknown channel")}</strong><small>${escapeHtml(channel.channelHandle || channel.channelId || channel.channelUrl || "")}</small></span>
+          <p class="failure-reason">${escapeHtml(failure.error || "Unknown failure")}<small>${escapeHtml(page)} · ${escapeHtml(time)}${failure.blocked ? " · transfer paused" : ""}${escapeHtml(diagnostic)}</small></p>
+        </div>`;
+    }).join("");
+  }
+
+  function failureLogText(failures) {
+    const lines = ["Subflow failure log", `Generated: ${new Date().toISOString()}`, ""];
+    failures.forEach((failure, index) => {
+      const channel = failure.channel || {};
+      lines.push(`${index + 1}. ${channel.channelName || "Unknown channel"}`);
+      lines.push(`   Channel: ${channel.channelUrl || channel.channelId || channel.channelHandle || "Unknown"}`);
+      lines.push(`   Reason: ${failure.error || "Unknown failure"}`);
+      if (failure.pageTitle) lines.push(`   Page: ${failure.pageTitle}`);
+      if (failure.pageUrl) lines.push(`   URL: ${failure.pageUrl}`);
+      if (failure.at) lines.push(`   Time: ${failure.at}`);
+      if (failure.diagnostic) {
+        lines.push(`   DOM: ready=${failure.diagnostic.readyState || "unknown"}, visibility=${failure.diagnostic.visibility || "unknown"}, subscribeHosts=${failure.diagnostic.subscribeHosts ?? "unknown"}, candidateButtons=${failure.diagnostic.candidateButtons ?? "unknown"}`);
+      }
+      lines.push("");
+    });
+    return lines.join("\n");
+  }
+
   function syncSelection(force = false) {
     const library = state.library;
     if (!library) {
@@ -206,6 +255,8 @@
     $("#pause-job").hidden = !importNewer || !["running", "paused"].includes(job.status);
     $("#cancel-job").hidden = !importNewer || !["running", "paused"].includes(job.status);
     $("#retry-failed").hidden = true;
+    $("#job-failure-panel").hidden = true;
+    $("#job-failure-log").innerHTML = "";
 
     if (!importNewer) {
       icon.classList.add(job.status === "complete" ? "complete" : "scanning");
@@ -235,6 +286,11 @@
     $("#job-failed").textContent = formatNumber(job.stats?.failed);
     $("#pause-job").textContent = job.status === "paused" ? "Resume" : "Pause";
     $("#retry-failed").hidden = job.status !== "complete" || !job.failures?.length;
+
+    const failures = jobFailures(job);
+    $("#job-failure-panel").hidden = failures.length === 0;
+    $("#failure-log-title").textContent = `${formatNumber(failures.length)} failure${failures.length === 1 ? "" : "s"} explained`;
+    $("#job-failure-log").innerHTML = failureRows(failures);
   }
 
   function renderBackups() {
@@ -271,6 +327,7 @@
           </div>
         </div>
         <div class="list-actions">${entry.failures?.length ? `<button class="button secondary small" data-download-failures="${escapeHtml(entry.id)}">Download failures</button>` : ""}</div>
+        ${entry.failures?.length ? `<details class="activity-failures"><summary>View why ${formatNumber(entry.failures.length)} channel${entry.failures.length === 1 ? "" : "s"} failed</summary><div class="failure-log">${failureRows(entry.failures)}</div></details>` : ""}
       </article>`).join("");
   }
 
@@ -529,6 +586,17 @@
     $("#retry-failed").addEventListener("click", () => {
       const failures = state.importJob?.failures?.map((item) => item.channel) || [];
       if (failures.length) queueTransfer(failures);
+    });
+    $("#copy-failure-log").addEventListener("click", async () => {
+      const failures = jobFailures(state.importJob);
+      if (!failures.length) return;
+      try {
+        await navigator.clipboard.writeText(failureLogText(failures));
+        toast("Failure log copied to the clipboard.", "success");
+      } catch (_) {
+        download(failureLogText(failures), `subflow-failure-log-${new Date().toISOString().slice(0, 10)}.txt`, "text/plain");
+        toast("Clipboard access was unavailable, so the log was downloaded.");
+      }
     });
 
     $("#backup-current").addEventListener("click", async () => {
