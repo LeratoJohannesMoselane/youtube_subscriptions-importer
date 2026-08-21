@@ -1,12 +1,12 @@
 {
   "name": "subflow-youtube-subscriptions",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "Unlimited, local-first YouTube subscription transfer Chrome extension",
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "check": "node --check shared/core.js && node --check background/service-worker.js && node --check content/youtube.js && node --check dashboard/app.js && npm test",
-    "package": "rm -f subflow-extension.zip && zip -r subflow-extension.zip manifest.json background content dashboard icons shared LICENSE PRIVACY.md -x '*.DS_Store'"
+    "check": "node --check shared/core.js && node --check background/service-worker.js && node --check content/youtube.js && node --check dashboard/app.js && node --check popup/app.js && npm test",
+    "package": "rm -f subflow-extension.zip && zip -r subflow-extension.zip manifest.json background content dashboard popup icons shared LICENSE PRIVACY.md -x '*.DS_Store'"
   },
   "license": "MIT"
 }

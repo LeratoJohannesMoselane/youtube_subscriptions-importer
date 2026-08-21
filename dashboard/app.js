@@ -476,6 +476,10 @@
 
   function bindEvents() {
     $$(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
+    window.addEventListener("hashchange", () => {
+      const view = location.hash.slice(1);
+      if (["transfer", "backups", "activity", "settings"].includes(view)) showView(view);
+    });
     $("#mobile-menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
 
     $("#help-button").addEventListener("click", () => openDialog($("#help-dialog")));

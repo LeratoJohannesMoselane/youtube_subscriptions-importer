@@ -47,14 +47,15 @@ async function setBadge(text = "", color = "#25A18E") {
   await chrome.action.setBadgeText({ text: String(text) });
 }
 
-async function openDashboard() {
+async function openDashboard(view = "") {
+  const targetUrl = view ? `${DASHBOARD_URL}#${view}` : DASHBOARD_URL;
   const tabs = await chrome.tabs.query({ url: `${DASHBOARD_URL}*` });
   if (tabs[0]) {
-    await chrome.tabs.update(tabs[0].id, { active: true });
+    const tab = await chrome.tabs.update(tabs[0].id, { url: targetUrl, active: true });
     if (tabs[0].windowId) await chrome.windows.update(tabs[0].windowId, { focused: true });
-    return tabs[0];
+    return tab;
   }
-  return chrome.tabs.create({ url: DASHBOARD_URL, active: true });
+  return chrome.tabs.create({ url: targetUrl, active: true });
 }
 
 function sanitizeSettings(input) {
@@ -517,7 +518,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "GET_STATE":
         return { ok: true, state: await getState() };
       case "OPEN_DASHBOARD":
-        return { ok: true, tab: await openDashboard() };
+        return { ok: true, tab: await openDashboard(message.view || "") };
       case "OPEN_YOUTUBE":
         return { ok: true, tab: await chrome.tabs.create({ url: message.url || "https://www.youtube.com/", active: true }) };
       case "START_EXPORT":

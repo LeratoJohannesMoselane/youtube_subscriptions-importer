@@ -20,7 +20,8 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 - Local JSON backups and CSV/JSON-compatible data model
 - Local activity history
 - No analytics, account tokens, API keys, backend, or remote code
-- Responsive extension dashboard
+- Compact toolbar popup for everyday transfers
+- Responsive full dashboard for channel selection, logs, backups, activity, and settings
 
 ## Install in Chrome
 
@@ -29,7 +30,7 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 3. Enable **Developer mode** in the top-right corner.
 4. Click **Load unpacked**.
 5. Select this repository's root folder (the folder containing `manifest.json`).
-6. Pin **Subflow** from Chrome's Extensions menu, then click its toolbar icon.
+6. Pin **Subflow** from Chrome's Extensions menu, then click its toolbar icon to open the transfer popup. Use the expand button for the full dashboard.
 
 ## Transfer subscriptions
 
@@ -76,7 +77,8 @@ Duplicate channels are merged locally. Adding a file to an existing source merge
 
 ## How it works
 
-- `dashboard/` contains the extension's full-page interface.
+- `popup/` contains the compact toolbar workflow users see when they click the extension.
+- `dashboard/` contains the full-page interface for advanced selection, logs, backups, activity, and settings.
 - `background/service-worker.js` owns persistent scan/transfer state, work tabs, alarms, backups, and job recovery.
 - `content/youtube.js` scans the YouTube subscriptions DOM and safely interacts with channel Subscribe buttons.
 - `shared/core.js` normalizes, parses, deduplicates, and exports channel data.
