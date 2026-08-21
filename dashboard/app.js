@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const ext = globalThis.browser || globalThis.chrome;
   const Core = globalThis.SubflowCore;
   const PAGE_SIZE = 50;
   const PRESETS = {
@@ -43,18 +44,9 @@
   }
 
   async function request(type, payload = {}) {
-    const response = await chrome.runtime.sendMessage({ type, ...payload });
+    const response = await ext.runtime.sendMessage({ type, ...payload });
     if (!response?.ok) throw new Error(response?.error || "Subflow could not complete that request.");
     return response;
-  }
-
-  function escapeHtml(value) {
-    return String(value ?? "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
   }
 
   function channelKey(channel) {
@@ -111,20 +103,36 @@
   }
 
   function failureRows(failures) {
-    return failures.map((failure, index) => {
+    const fragment = document.createDocumentFragment();
+    failures.forEach((failure, index) => {
       const channel = failure.channel || {};
       const page = failure.pageTitle || failure.pageUrl || channel.channelUrl || "No page details";
       const time = failure.at ? formatDate(failure.at, true) : "Time not recorded";
       const diagnostic = failure.diagnostic
         ? ` · DOM ${failure.diagnostic.readyState || "?"}/${failure.diagnostic.visibility || "?"} · ${failure.diagnostic.subscribeHosts ?? "?"} host(s), ${failure.diagnostic.candidateButtons ?? "?"} button(s)`
         : "";
-      return `
-        <div class="failure-row">
-          <span class="failure-index">${index + 1}</span>
-          <span class="failure-channel"><strong>${escapeHtml(channel.channelName || "Unknown channel")}</strong><small>${escapeHtml(channel.channelHandle || channel.channelId || channel.channelUrl || "")}</small></span>
-          <p class="failure-reason">${escapeHtml(failure.error || "Unknown failure")}<small>${escapeHtml(page)} · ${escapeHtml(time)}${failure.blocked ? " · transfer paused" : ""}${escapeHtml(diagnostic)}</small></p>
-        </div>`;
-    }).join("");
+      const row = document.createElement("div");
+      row.className = "failure-row";
+      const number = document.createElement("span");
+      number.className = "failure-index";
+      number.textContent = String(index + 1);
+      const identity = document.createElement("span");
+      identity.className = "failure-channel";
+      const name = document.createElement("strong");
+      name.textContent = channel.channelName || "Unknown channel";
+      const channelRef = document.createElement("small");
+      channelRef.textContent = channel.channelHandle || channel.channelId || channel.channelUrl || "";
+      identity.append(name, channelRef);
+      const reason = document.createElement("p");
+      reason.className = "failure-reason";
+      reason.append(document.createTextNode(failure.error || "Unknown failure"));
+      const details = document.createElement("small");
+      details.textContent = `${page} · ${time}${failure.blocked ? " · transfer paused" : ""}${diagnostic}`;
+      reason.append(details);
+      row.append(number, identity, reason);
+      fragment.append(row);
+    });
+    return fragment;
   }
 
   function failureLogText(failures) {
@@ -202,23 +210,51 @@
     const table = $("#channel-table");
 
     if (!channels.length) {
-      table.innerHTML = '<div class="table-empty">No channels match your search.</div>';
+      const empty = document.createElement("div");
+      empty.className = "table-empty";
+      empty.textContent = "No channels match your search.";
+      table.replaceChildren(empty);
     } else {
-      table.innerHTML = channels.map((channel) => {
+      const fragment = document.createDocumentFragment();
+      channels.forEach((channel) => {
         const key = channelKey(channel);
-        const initial = (channel.channelName || "?").trim().charAt(0).toLocaleUpperCase();
-        const avatar = channel.thumbnailUrl
-          ? `<img class="channel-avatar" src="${escapeHtml(channel.thumbnailUrl)}" alt="" referrerpolicy="no-referrer">`
-          : `<span class="channel-avatar fallback">${escapeHtml(initial)}</span>`;
-        return `
-          <label class="channel-row" role="row">
-            <input type="checkbox" data-channel-key="${escapeHtml(key)}" ${selected.has(key) ? "checked" : ""} aria-label="Select ${escapeHtml(channel.channelName)}">
-            ${avatar}
-            <span class="channel-name"><strong>${escapeHtml(channel.channelName)}</strong><small>${escapeHtml(channel.channelHandle || channel.channelId || "YouTube channel")}</small></span>
-            <span class="channel-url">${escapeHtml(channel.channelUrl.replace("https://www.youtube.com/", "youtube.com/"))}</span>
-            <span class="channel-state">Ready</span>
-          </label>`;
-      }).join("");
+        const row = document.createElement("label");
+        row.className = "channel-row";
+        row.setAttribute("role", "row");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.dataset.channelKey = key;
+        checkbox.checked = selected.has(key);
+        checkbox.setAttribute("aria-label", `Select ${channel.channelName}`);
+        let avatar;
+        if (channel.thumbnailUrl) {
+          avatar = document.createElement("img");
+          avatar.className = "channel-avatar";
+          avatar.src = channel.thumbnailUrl;
+          avatar.alt = "";
+          avatar.referrerPolicy = "no-referrer";
+        } else {
+          avatar = document.createElement("span");
+          avatar.className = "channel-avatar fallback";
+          avatar.textContent = (channel.channelName || "?").trim().charAt(0).toLocaleUpperCase();
+        }
+        const identity = document.createElement("span");
+        identity.className = "channel-name";
+        const name = document.createElement("strong");
+        name.textContent = channel.channelName;
+        const reference = document.createElement("small");
+        reference.textContent = channel.channelHandle || channel.channelId || "YouTube channel";
+        identity.append(name, reference);
+        const url = document.createElement("span");
+        url.className = "channel-url";
+        url.textContent = channel.channelUrl.replace("https://www.youtube.com/", "youtube.com/");
+        const status = document.createElement("span");
+        status.className = "channel-state";
+        status.textContent = "Ready";
+        row.append(checkbox, avatar, identity, url, status);
+        fragment.append(row);
+      });
+      table.replaceChildren(fragment);
     }
 
     const pagination = $("#pagination");
@@ -307,7 +343,7 @@
     $("#cancel-job").hidden = !importNewer || !["running", "paused"].includes(job.status);
     $("#retry-failed").hidden = true;
     $("#job-failure-panel").hidden = true;
-    $("#job-failure-log").innerHTML = "";
+    $("#job-failure-log").replaceChildren();
 
     if (!importNewer) {
       icon.classList.add(job.status === "complete" ? "complete" : "scanning");
@@ -344,7 +380,26 @@
     const failures = jobFailures(job);
     $("#job-failure-panel").hidden = failures.length === 0;
     $("#failure-log-title").textContent = `${formatNumber(failures.length)} failure${failures.length === 1 ? "" : "s"} explained`;
-    $("#job-failure-log").innerHTML = failureRows(failures);
+    $("#job-failure-log").replaceChildren(failureRows(failures));
+  }
+
+  function resultPill(text, className) {
+    const pill = document.createElement("span");
+    pill.className = className;
+    pill.textContent = text;
+    return pill;
+  }
+
+  function actionButton(text, className, dataName, dataValue, title = "") {
+    const button = document.createElement("button");
+    button.className = className;
+    button.textContent = text;
+    button.dataset[dataName] = dataValue;
+    if (title) {
+      button.title = title;
+      button.setAttribute("aria-label", title);
+    }
+    return button;
   }
 
   function renderBackups() {
@@ -352,43 +407,89 @@
     $("#backup-nav-count").textContent = formatNumber(state.backups.length);
     $("#backup-empty").hidden = state.backups.length > 0;
     list.hidden = state.backups.length === 0;
-    list.innerHTML = state.backups.map((backup) => `
-      <article class="list-card">
-        <div class="list-icon">${formatNumber(backup.channels.length)}</div>
-        <div><h3>${escapeHtml(backup.name)}</h3><p>${formatNumber(backup.channels.length)} channels · ${formatDate(backup.createdAt, true)}</p>${backup.changes ? `<div class="result-pills"><span class="ok">+${formatNumber(backup.changes.added.length)} since last snapshot</span><span class="failed">−${formatNumber(backup.changes.removed.length)} removed</span></div>` : ""}</div>
-        <div class="list-actions">
-          <button class="button secondary small" data-restore-backup="${escapeHtml(backup.id)}">Use as source</button>
-          <button class="icon-button" data-download-backup="${escapeHtml(backup.id)}" title="Download JSON" aria-label="Download JSON">↓</button>
-          <button class="icon-button" data-delete-backup="${escapeHtml(backup.id)}" title="Delete backup" aria-label="Delete backup">×</button>
-        </div>
-      </article>`).join("");
+    const fragment = document.createDocumentFragment();
+    state.backups.forEach((backup) => {
+      const card = document.createElement("article");
+      card.className = "list-card";
+      const icon = document.createElement("div");
+      icon.className = "list-icon";
+      icon.textContent = formatNumber(backup.channels.length);
+      const copy = document.createElement("div");
+      const heading = document.createElement("h3");
+      heading.textContent = backup.name;
+      const meta = document.createElement("p");
+      meta.textContent = `${formatNumber(backup.channels.length)} channels · ${formatDate(backup.createdAt, true)}`;
+      copy.append(heading, meta);
+      if (backup.changes) {
+        const pills = document.createElement("div");
+        pills.className = "result-pills";
+        pills.append(
+          resultPill(`+${formatNumber(backup.changes.added.length)} since last snapshot`, "ok"),
+          resultPill(`−${formatNumber(backup.changes.removed.length)} removed`, "failed")
+        );
+        copy.append(pills);
+      }
+      const actions = document.createElement("div");
+      actions.className = "list-actions";
+      actions.append(
+        actionButton("Use as source", "button secondary small", "restoreBackup", backup.id),
+        actionButton("↓", "icon-button", "downloadBackup", backup.id, "Download JSON"),
+        actionButton("×", "icon-button", "deleteBackup", backup.id, "Delete backup")
+      );
+      card.append(icon, copy, actions);
+      fragment.append(card);
+    });
+    list.replaceChildren(fragment);
   }
 
   function renderActivity() {
     const list = $("#activity-list");
     $("#activity-empty").hidden = state.history.length > 0;
     list.hidden = state.history.length === 0;
-    list.innerHTML = state.history.map((entry) => {
+    const fragment = document.createDocumentFragment();
+    state.history.forEach((entry) => {
       const receipt = state.receipts.find((item) => item.id === (entry.receiptId || entry.id));
       const rollback = entry.type === "rollback";
       const canUndo = !rollback && receipt?.addedChannels?.length;
-      return `
-        <article class="list-card">
-          <div class="list-icon">${rollback ? "↶" : "✓"}</div>
-          <div>
-            <h3>${rollback ? "Rolled back" : "Transferred"} ${formatNumber(entry.total)} subscriptions</h3>
-            <p>${escapeHtml(entry.destinationAccount?.name || entry.destinationAccount?.handle || "YouTube destination")} · ${formatDate(entry.completedAt, true)}</p>
-            <div class="result-pills">
-              <span class="ok">${formatNumber(entry.stats?.subscribed)} ${rollback ? "removed" : "added"}</span>
-              <span class="skip">${formatNumber(entry.stats?.skipped)} unchanged</span>
-              <span class="ok">${formatNumber(entry.verificationRate ?? 0)}% verified</span>
-              <span class="failed">${formatNumber(entry.stats?.failed)} failed</span>
-            </div>
-          </div>
-          <div class="list-actions"><button class="button secondary small" data-download-receipt="${escapeHtml(entry.receiptId || entry.id)}">Verified receipt</button>${canUndo ? `<button class="button ghost danger small" data-rollback-receipt="${escapeHtml(receipt.id)}">Undo migration</button>` : ""}${entry.failures?.length ? `<button class="button secondary small" data-download-failures="${escapeHtml(entry.id)}">Failures</button>` : ""}</div>
-          ${entry.failures?.length ? `<details class="activity-failures"><summary>View why ${formatNumber(entry.failures.length)} channel${entry.failures.length === 1 ? "" : "s"} failed</summary><div class="failure-log">${failureRows(entry.failures)}</div></details>` : ""}
-        </article>`;
-    }).join("");
+      const card = document.createElement("article");
+      card.className = "list-card";
+      const icon = document.createElement("div");
+      icon.className = "list-icon";
+      icon.textContent = rollback ? "↶" : "✓";
+      const copy = document.createElement("div");
+      const heading = document.createElement("h3");
+      heading.textContent = `${rollback ? "Rolled back" : "Transferred"} ${formatNumber(entry.total)} subscriptions`;
+      const meta = document.createElement("p");
+      meta.textContent = `${entry.destinationAccount?.name || entry.destinationAccount?.handle || "YouTube destination"} · ${formatDate(entry.completedAt, true)}`;
+      const pills = document.createElement("div");
+      pills.className = "result-pills";
+      pills.append(
+        resultPill(`${formatNumber(entry.stats?.subscribed)} ${rollback ? "removed" : "added"}`, "ok"),
+        resultPill(`${formatNumber(entry.stats?.skipped)} unchanged`, "skip"),
+        resultPill(`${formatNumber(entry.verificationRate ?? 0)}% verified`, "ok"),
+        resultPill(`${formatNumber(entry.stats?.failed)} failed`, "failed")
+      );
+      copy.append(heading, meta, pills);
+      const actions = document.createElement("div");
+      actions.className = "list-actions";
+      actions.append(actionButton("Verified receipt", "button secondary small", "downloadReceipt", entry.receiptId || entry.id));
+      if (canUndo) actions.append(actionButton("Undo migration", "button ghost danger small", "rollbackReceipt", receipt.id));
+      if (entry.failures?.length) actions.append(actionButton("Failures", "button secondary small", "downloadFailures", entry.id));
+      card.append(icon, copy, actions);
+      if (entry.failures?.length) {
+        const details = document.createElement("details");
+        details.className = "activity-failures";
+        const summary = document.createElement("summary");
+        summary.textContent = `View why ${formatNumber(entry.failures.length)} channel${entry.failures.length === 1 ? "" : "s"} failed`;
+        const log = document.createElement("div");
+        log.className = "failure-log";
+        log.append(failureRows(entry.failures));
+        details.append(summary, log);
+        card.append(details);
+      }
+      fragment.append(card);
+    });
+    list.replaceChildren(fragment);
   }
 
   function renderSettings() {
@@ -543,7 +644,7 @@
     $("#dashboard-support-button").hidden = !support;
     if (support) {
       $("#dashboard-support-button strong").textContent = support.label || "Buy me a coffee";
-      $("#dashboard-support-button").addEventListener("click", () => chrome.tabs.create({ url: support.url, active: true }));
+      $("#dashboard-support-button").addEventListener("click", () => ext.tabs.create({ url: support.url, active: true }));
     }
     $$(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
     window.addEventListener("hashchange", () => {
@@ -815,7 +916,7 @@
     }));
     $("#close-work-tab").addEventListener("change", (event) => saveSettings({ closeWorkTab: event.target.checked }));
 
-    chrome.storage.onChanged.addListener((changes, area) => {
+    ext.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
       if (changes.library) {
         state.library = changes.library.newValue || null;

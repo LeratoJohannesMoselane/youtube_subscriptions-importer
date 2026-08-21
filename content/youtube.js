@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const ext = globalThis.browser || globalThis.chrome;
   if (globalThis.__subflowContentLoaded) return;
   globalThis.__subflowContentLoaded = true;
 
@@ -9,7 +10,7 @@
   let activeImportToken = null;
 
   function send(message) {
-    return chrome.runtime.sendMessage(message).catch(() => undefined);
+    return ext.runtime.sendMessage(message).catch(() => undefined);
   }
 
   function visible(element) {
@@ -579,7 +580,7 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  ext.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "GET_PAGE_INFO") {
       sendResponse(pageInfo());
       return false;

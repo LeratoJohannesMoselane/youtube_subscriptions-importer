@@ -8,6 +8,7 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 
 ## Features
 
+- Dedicated Chrome, Microsoft Edge, and Firefox packages from one shared codebase
 - Unlimited subscription count (subject only to available local storage and YouTube's platform limits)
 - One-click scan from YouTube's **All subscriptions** page
 - Import one or several JSON, CSV, or TXT files and merge them automatically
@@ -28,14 +29,39 @@ Subflow scans the subscriptions visible to the signed-in source account, keeps t
 - Compact toolbar popup for everyday transfers
 - Responsive full dashboard for channel selection, receipts, Time Machine, activity, and settings
 
-## Install in Chrome
+## Browser support
+
+Subflow ships dedicated packages for:
+
+- Google Chrome (`subflow-chrome.zip`)
+- Microsoft Edge (`subflow-edge.zip`)
+- Mozilla Firefox 142+ (`subflow-firefox.zip`)
+
+Chrome and Edge use a Manifest V3 service worker. Firefox uses an MV3 event-page background script and its native Promise-based `browser.*` API. The shared runtime automatically selects `browser.*` or `chrome.*`, so all three browsers use the same transfer, Account Guard, preflight, receipt, and rollback implementation.
+
+### Install unpacked in Chrome
 
 1. Download or clone this repository.
-2. Open `chrome://extensions` in Chrome.
-3. Enable **Developer mode** in the top-right corner.
-4. Click **Load unpacked**.
-5. Select this repository's root folder (the folder containing `manifest.json`).
-6. Pin **Subflow** from Chrome's Extensions menu, then click its toolbar icon to open the transfer popup. Use the expand button for the full dashboard.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode**.
+4. Click **Load unpacked** and select the repository root.
+5. Pin Subflow and click its toolbar icon.
+
+### Install temporarily in Firefox
+
+1. Run `npm run package:firefox` and extract `subflow-firefox.zip`.
+2. Open `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on**.
+4. Select the extracted `manifest.json`.
+
+Temporary add-ons are removed when Firefox restarts. Permanent distribution requires signing through Mozilla Add-ons.
+
+### Install unpacked in Microsoft Edge
+
+1. Run `npm run package:edge` and extract `subflow-edge.zip`.
+2. Open `edge://extensions`.
+3. Enable **Developer mode**.
+4. Click **Load unpacked** and select the extracted folder.
 
 ## Transfer subscriptions
 
@@ -99,12 +125,15 @@ The importer deliberately uses YouTube's visible UI instead of undocumented auth
 The shipped extension has no runtime dependencies and no build step.
 
 ```bash
-npm test       # parser and data-model tests
-npm run check  # syntax checks plus tests
-npm run package
+npm test                 # parser and data-model tests
+npm run check            # syntax checks plus tests
+npm run package          # build Chrome, Edge, and Firefox packages
+npm run package:chrome
+npm run package:edge
+npm run package:firefox
 ```
 
-`npm run package` creates `subflow-extension.zip` for manual testing or Chrome Web Store submission. The generated ZIP is intentionally ignored by Git.
+The packaging script injects the correct background manifest for each browser and creates `subflow-chrome.zip`, `subflow-edge.zip`, and `subflow-firefox.zip`. It also creates `subflow-all-browsers.zip` containing all three packages and this README. `subflow-extension.zip` remains a Chrome-compatible alias. Generated ZIPs are intentionally ignored by Git.
 
 ## Permissions
 

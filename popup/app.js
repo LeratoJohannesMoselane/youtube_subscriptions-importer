@@ -1,6 +1,7 @@
 (() => {
   "use strict";
 
+  const ext = globalThis.browser || globalThis.chrome;
   const Core = globalThis.SubflowCore;
   const PRESETS = {
     safe: { preset: "safe", delayMs: 4000, batchSize: 20, batchPauseMs: 25000 },
@@ -33,7 +34,7 @@
   }
 
   async function request(type, payload = {}) {
-    const response = await chrome.runtime.sendMessage({ type, ...payload });
+    const response = await ext.runtime.sendMessage({ type, ...payload });
     if (!response?.ok) throw new Error(response?.error || "Subflow could not complete that request.");
     return response;
   }
@@ -275,7 +276,7 @@
     $("#support-button").hidden = !support;
     if (support) {
       $("#support-button").lastChild.textContent = ` ${support.label || "Buy me a coffee"}`;
-      $("#support-button").addEventListener("click", () => chrome.tabs.create({ url: support.url, active: true }));
+      $("#support-button").addEventListener("click", () => ext.tabs.create({ url: support.url, active: true }));
     }
     $("#open-dashboard").addEventListener("click", () => openDashboard("transfer"));
     $("#open-backups").addEventListener("click", () => openDashboard("backups"));
@@ -382,7 +383,7 @@
       if (failed.length) startTransfer(failed);
     });
 
-    chrome.storage.onChanged.addListener((changes, area) => {
+    ext.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
       if (changes.library) state.library = changes.library.newValue || null;
       if (changes.settings) state.settings = changes.settings.newValue || state.settings;

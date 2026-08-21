@@ -1,9 +1,12 @@
 "use strict";
 
-importScripts("../shared/core.js");
+const ext = globalThis.browser || globalThis.chrome;
+if (!globalThis.SubflowCore && typeof importScripts === "function") {
+  importScripts("../shared/core.js");
+}
 
-const Core = self.SubflowCore;
-const DASHBOARD_URL = chrome.runtime.getURL("dashboard/index.html");
+const Core = globalThis.SubflowCore;
+const DASHBOARD_URL = ext.runtime.getURL("dashboard/index.html");
 const NEXT_ALARM = "subflow-next";
 const WATCHDOG_ALARM = "subflow-watchdog";
 
@@ -33,7 +36,7 @@ function uid(prefix) {
 }
 
 async function getState() {
-  const data = await chrome.storage.local.get([
+  const data = await ext.storage.local.get([
     "library",
     "backups",
     "history",
@@ -60,29 +63,29 @@ async function getState() {
 }
 
 async function setBadge(text = "", color = "#25A18E") {
-  await chrome.action.setBadgeBackgroundColor({ color });
-  await chrome.action.setBadgeText({ text: String(text) });
+  await ext.action.setBadgeBackgroundColor({ color });
+  await ext.action.setBadgeText({ text: String(text) });
 }
 
 async function openDashboard(view = "") {
   const targetUrl = view ? `${DASHBOARD_URL}#${view}` : DASHBOARD_URL;
-  const tabs = await chrome.tabs.query({ url: `${DASHBOARD_URL}*` });
+  const tabs = await ext.tabs.query({ url: `${DASHBOARD_URL}*` });
   if (tabs[0]) {
-    const tab = await chrome.tabs.update(tabs[0].id, { url: targetUrl, active: true });
-    if (tabs[0].windowId) await chrome.windows.update(tabs[0].windowId, { focused: true });
+    const tab = await ext.tabs.update(tabs[0].id, { url: targetUrl, active: true });
+    if (tabs[0].windowId) await ext.windows.update(tabs[0].windowId, { focused: true });
     return tab;
   }
-  return chrome.tabs.create({ url: targetUrl, active: true });
+  return ext.tabs.create({ url: targetUrl, active: true });
 }
 
 async function detectYouTubeAccount() {
-  const tabs = await chrome.tabs.query({ url: ["https://www.youtube.com/*", "https://youtube.com/*"] });
+  const tabs = await ext.tabs.query({ url: ["https://www.youtube.com/*", "https://youtube.com/*"] });
   if (!tabs.length) throw new Error("Open YouTube and switch to the destination account first.");
   const candidates = tabs.sort((a, b) => Number(b.active) - Number(a.active) || (b.lastAccessed || 0) - (a.lastAccessed || 0));
   let lastError = null;
   for (const tab of candidates) {
     try {
-      const account = await chrome.tabs.sendMessage(tab.id, { type: "GET_ACCOUNT_IDENTITY" });
+      const account = await ext.tabs.sendMessage(tab.id, { type: "GET_ACCOUNT_IDENTITY" });
       if (account?.signedIn && account.fingerprint) return { account, tab };
       lastError = account?.error || "YouTube appears to be signed out.";
     } catch (error) {
@@ -103,7 +106,7 @@ async function verifyDestinationAccount() {
   }
   const verified = { ...account, verifiedAt: nowIso(), tabId: tab.id };
   const keepPlan = state.transferPlan?.destinationAccount?.fingerprint === verified.fingerprint;
-  await chrome.storage.local.set({
+  await ext.storage.local.set({
     destinationAccount: verified,
     transferPlan: keepPlan ? state.transferPlan : null
   });
@@ -140,16 +143,16 @@ async function startExport() {
     tabId: null,
     error: null
   };
-  await chrome.storage.local.set({ exportJob: job });
+  await ext.storage.local.set({ exportJob: job });
   await setBadge("…", "#377DFF");
 
-  const tab = await chrome.tabs.create({
+  const tab = await ext.tabs.create({
     url: "https://www.youtube.com/feed/channels",
     active: false
   });
   job.tabId = tab.id;
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ exportJob: job });
+  await ext.storage.local.set({ exportJob: job });
   if (tab.status === "complete") await beginExportInTab(job, tab.id);
   return job;
 }
@@ -158,14 +161,14 @@ async function beginExportInTab(job, tabId) {
   if (!job || job.status !== "launching") return;
   job.status = "running";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ exportJob: job });
+  await ext.storage.local.set({ exportJob: job });
   try {
-    await chrome.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id });
+    await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id });
   } catch (error) {
     job.status = "failed";
     job.error = "Subflow could not connect to YouTube. Reload the extension and try again.";
     job.updatedAt = nowIso();
-    await chrome.storage.local.set({ exportJob: job });
+    await ext.storage.local.set({ exportJob: job });
     await setBadge("!", "#D45B45");
   }
 }
@@ -180,7 +183,7 @@ async function finishExport(message, sender) {
     job.status = "failed";
     job.error = "YouTube is signed out. Sign in to the source account and scan again.";
     job.updatedAt = nowIso();
-    await chrome.storage.local.set({ exportJob: job });
+    await ext.storage.local.set({ exportJob: job });
     await setBadge("!", "#D45B45");
     return;
   }
@@ -218,7 +221,7 @@ async function finishExport(message, sender) {
   job.count = channels.length;
   job.updatedAt = createdAt;
   job.tabId = sender.tab?.id || job.tabId;
-  await chrome.storage.local.set({
+  await ext.storage.local.set({
     library,
     backups: [backup, ...state.backups],
     exportJob: job,
@@ -227,7 +230,7 @@ async function finishExport(message, sender) {
   await setBadge(channels.length > 999 ? "999+" : String(channels.length), "#25A18E");
 
   if (state.settings.closeWorkTab && job.tabId) {
-    setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 600);
+    setTimeout(() => ext.tabs.remove(job.tabId).catch(() => undefined), 600);
   }
 }
 
@@ -238,7 +241,7 @@ async function failExport(message) {
   job.status = "failed";
   job.error = message.error || "The YouTube subscription scan failed.";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ exportJob: job });
+  await ext.storage.local.set({ exportJob: job });
   await setBadge("!", "#D45B45");
 }
 
@@ -259,11 +262,11 @@ async function startPreflight() {
     tabId: null,
     error: null
   };
-  await chrome.storage.local.set({ preflightJob: job, transferPlan: null });
+  await ext.storage.local.set({ preflightJob: job, transferPlan: null });
   await setBadge("…", "#7A5AF8");
-  const tab = await chrome.tabs.create({ url: "https://www.youtube.com/feed/channels", active: false });
+  const tab = await ext.tabs.create({ url: "https://www.youtube.com/feed/channels", active: false });
   job.tabId = tab.id;
-  await chrome.storage.local.set({ preflightJob: job });
+  await ext.storage.local.set({ preflightJob: job });
   if (tab.status === "complete") await beginPreflightInTab(job, tab.id);
   return job;
 }
@@ -272,14 +275,14 @@ async function beginPreflightInTab(job, tabId) {
   if (!job || job.status !== "launching") return;
   job.status = "running";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ preflightJob: job });
+  await ext.storage.local.set({ preflightJob: job });
   try {
-    await chrome.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id, mode: "preflight" });
+    await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id, mode: "preflight" });
   } catch (_) {
     job.status = "failed";
     job.error = "Subflow could not connect to the destination YouTube tab.";
     job.updatedAt = nowIso();
-    await chrome.storage.local.set({ preflightJob: job });
+    await ext.storage.local.set({ preflightJob: job });
     await setBadge("!", "#D45B45");
   }
 }
@@ -318,10 +321,10 @@ async function finishPreflight(message, sender) {
   job.alreadyCount = already.length;
   job.updatedAt = nowIso();
   job.tabId = sender.tab?.id || job.tabId;
-  await chrome.storage.local.set({ preflightJob: job, transferPlan: plan });
+  await ext.storage.local.set({ preflightJob: job, transferPlan: plan });
   await setBadge("✓", "#25A18E");
   if (state.settings.closeWorkTab && job.tabId) {
-    setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 600);
+    setTimeout(() => ext.tabs.remove(job.tabId).catch(() => undefined), 600);
   }
 }
 
@@ -332,7 +335,7 @@ async function failPreflight(message) {
   job.status = "failed";
   job.error = message.error || "The destination preflight failed.";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ preflightJob: job });
+  await ext.storage.local.set({ preflightJob: job });
   await setBadge("!", "#D45B45");
 }
 
@@ -391,9 +394,9 @@ async function startImport(channels, settingsInput) {
     blockedFailure: null
   };
 
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const tab = await ext.tabs.create({ url: "about:blank", active: false });
   job.tabId = tab.id;
-  await chrome.storage.local.set({ importJob: job, settings });
+  await ext.storage.local.set({ importJob: job, settings });
   await setBadge(`0/${job.total}`, "#FF6B4A");
   await navigateToCurrent(job);
   return job;
@@ -441,9 +444,9 @@ async function startRollback(receiptId) {
     lastError: null,
     blockedFailure: null
   };
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const tab = await ext.tabs.create({ url: "about:blank", active: false });
   job.tabId = tab.id;
-  await chrome.storage.local.set({ importJob: job });
+  await ext.storage.local.set({ importJob: job });
   await setBadge(`0/${job.total}`, "#D45B45");
   await navigateToCurrent(job);
   return job;
@@ -452,12 +455,12 @@ async function startRollback(receiptId) {
 async function ensureImportTab(job) {
   if (job.tabId) {
     try {
-      return await chrome.tabs.get(job.tabId);
+      return await ext.tabs.get(job.tabId);
     } catch (_) {
       // The user closed the worker tab; recreate it and continue safely.
     }
   }
-  const tab = await chrome.tabs.create({ url: "about:blank", active: false });
+  const tab = await ext.tabs.create({ url: "about:blank", active: false });
   job.tabId = tab.id;
   return tab;
 }
@@ -472,9 +475,9 @@ async function navigateToCurrent(jobInput) {
   job.phase = "navigating";
   job.currentChannel = job.channels[job.index];
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ importJob: job });
-  await chrome.alarms.create(WATCHDOG_ALARM, { when: Date.now() + 45000 });
-  await chrome.tabs.update(tab.id, {
+  await ext.storage.local.set({ importJob: job });
+  await ext.alarms.create(WATCHDOG_ALARM, { when: Date.now() + 45000 });
+  await ext.tabs.update(tab.id, {
     url: destinationUrl(job.currentChannel, job.id, job.index),
     active: false
   });
@@ -492,9 +495,9 @@ async function dispatchCurrentChannel(job, tabId) {
   if (!job || job.status !== "running" || job.phase !== "navigating") return;
   job.phase = "processing";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ importJob: job });
+  await ext.storage.local.set({ importJob: job });
   try {
-    await chrome.tabs.sendMessage(tabId, {
+    await ext.tabs.sendMessage(tabId, {
       type: "PROCESS_CHANNEL",
       jobId: job.id,
       index: job.index,
@@ -503,14 +506,14 @@ async function dispatchCurrentChannel(job, tabId) {
       expectedAccount: job.destinationAccount,
       waitAfterMs: waitAfterChannel(job)
     });
-    await chrome.alarms.create(WATCHDOG_ALARM, {
+    await ext.alarms.create(WATCHDOG_ALARM, {
       when: Date.now() + Math.max(45000, waitAfterChannel(job) + 30000)
     });
   } catch (_) {
     // document_idle can trail tabs.onUpdated by a few milliseconds.
     job.phase = "navigating";
     job.updatedAt = nowIso();
-    await chrome.storage.local.set({ importJob: job });
+    await ext.storage.local.set({ importJob: job });
     setTimeout(async () => {
       const fresh = (await getState()).importJob;
       if (fresh?.id === job.id && fresh.status === "running" && fresh.phase === "navigating") {
@@ -552,11 +555,11 @@ async function handleChannelResult(message, sender) {
       blocked: true
     };
     job.updatedAt = nowIso();
-    await chrome.alarms.clear(WATCHDOG_ALARM);
-    await chrome.storage.local.set({ importJob: job });
+    await ext.alarms.clear(WATCHDOG_ALARM);
+    await ext.storage.local.set({ importJob: job });
     await setBadge("!", "#D45B45");
-    await chrome.tabs.update(job.tabId, { active: true }).catch(() => undefined);
-    if (sender.tab?.windowId) await chrome.windows.update(sender.tab.windowId, { focused: true }).catch(() => undefined);
+    await ext.tabs.update(job.tabId, { active: true }).catch(() => undefined);
+    if (sender.tab?.windowId) await ext.windows.update(sender.tab.windowId, { focused: true }).catch(() => undefined);
     return;
   }
 
@@ -594,7 +597,7 @@ async function handleChannelResult(message, sender) {
   job.index += 1;
   job.currentChannel = job.channels[job.index] || null;
   job.updatedAt = nowIso();
-  await chrome.alarms.clear(WATCHDOG_ALARM);
+  await ext.alarms.clear(WATCHDOG_ALARM);
 
   const circuitBreak = message.status === "failed" && job.health.consecutiveFailures >= 3 &&
     /verify|confirm|subscribe button|rate|timed out/i.test(failureMessage);
@@ -604,26 +607,26 @@ async function handleChannelResult(message, sender) {
     job.error = "Safety pause: three consecutive channels failed. Subflow stopped before YouTube could rate-limit the account. Resume later or switch to Safe mode.";
     job.health.state = "paused";
     job.health.message = job.error;
-    await chrome.storage.local.set({ importJob: job });
+    await ext.storage.local.set({ importJob: job });
     await setBadge("!", "#D45B45");
     return;
   }
 
   if (job.index >= job.total) {
-    await chrome.storage.local.set({ importJob: job });
+    await ext.storage.local.set({ importJob: job });
     await completeImport(job);
     return;
   }
 
   if (job.status === "paused") {
     job.phase = "paused";
-    await chrome.storage.local.set({ importJob: job });
+    await ext.storage.local.set({ importJob: job });
     await setBadge("Ⅱ", "#E3A72F");
     return;
   }
 
   job.phase = "transitioning";
-  await chrome.storage.local.set({ importJob: job });
+  await ext.storage.local.set({ importJob: job });
   await setBadge(`${job.index}/${job.total}`, "#FF6B4A");
   await navigateToCurrent(job);
 }
@@ -680,18 +683,18 @@ async function completeImport(jobInput) {
       already: state.transferPlan.counts.already + job.addedChannels.length + job.skippedChannels.length
     }
   } : state.transferPlan;
-  await chrome.storage.local.set({
+  await ext.storage.local.set({
     importJob: job,
     transferPlan: remainingPlan,
     receipts: [receipt, ...state.receipts],
     history: [historyEntry, ...state.history]
   });
-  await chrome.alarms.clear(WATCHDOG_ALARM);
-  await chrome.alarms.clear(NEXT_ALARM);
+  await ext.alarms.clear(WATCHDOG_ALARM);
+  await ext.alarms.clear(NEXT_ALARM);
   await setBadge("✓", "#25A18E");
 
   if (job.settings.closeWorkTab && job.tabId) {
-    setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 800);
+    setTimeout(() => ext.tabs.remove(job.tabId).catch(() => undefined), 800);
   }
 }
 
@@ -702,7 +705,7 @@ async function pauseImport() {
   job.status = "paused";
   if (["starting", "transitioning", "navigating"].includes(job.phase)) job.phase = "paused";
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ importJob: job });
+  await ext.storage.local.set({ importJob: job });
   await setBadge("Ⅱ", "#E3A72F");
   return job;
 }
@@ -721,7 +724,7 @@ async function resumeImport() {
     job.health.message = "Resumed with conservative pacing";
   }
   job.updatedAt = nowIso();
-  await chrome.storage.local.set({ importJob: job });
+  await ext.storage.local.set({ importJob: job });
   await setBadge(`${job.index}/${job.total}`, "#FF6B4A");
   await navigateToCurrent(job);
   return job;
@@ -735,11 +738,11 @@ async function cancelImport() {
   job.phase = "cancelled";
   job.updatedAt = nowIso();
   job.completedAt = job.updatedAt;
-  await chrome.storage.local.set({ importJob: job });
-  await chrome.alarms.clear(WATCHDOG_ALARM);
-  await chrome.alarms.clear(NEXT_ALARM);
+  await ext.storage.local.set({ importJob: job });
+  await ext.alarms.clear(WATCHDOG_ALARM);
+  await ext.alarms.clear(NEXT_ALARM);
   await setBadge("");
-  if (job.settings.closeWorkTab && job.tabId) await chrome.tabs.remove(job.tabId).catch(() => undefined);
+  if (job.settings.closeWorkTab && job.tabId) await ext.tabs.remove(job.tabId).catch(() => undefined);
   return job;
 }
 
@@ -749,35 +752,35 @@ async function recoverJobs() {
   if (job?.status === "running") {
     job.phase = "transitioning";
     job.updatedAt = nowIso();
-    await chrome.storage.local.set({ importJob: job });
+    await ext.storage.local.set({ importJob: job });
     await navigateToCurrent(job);
   }
   const exportJob = state.exportJob;
   if (["launching", "running"].includes(exportJob?.status) && exportJob.tabId) {
     exportJob.status = "launching";
-    await chrome.storage.local.set({ exportJob });
-    await chrome.tabs.reload(exportJob.tabId).catch(() => undefined);
+    await ext.storage.local.set({ exportJob });
+    await ext.tabs.reload(exportJob.tabId).catch(() => undefined);
   }
   const preflightJob = state.preflightJob;
   if (["launching", "running"].includes(preflightJob?.status) && preflightJob.tabId) {
     preflightJob.status = "launching";
-    await chrome.storage.local.set({ preflightJob });
-    await chrome.tabs.reload(preflightJob.tabId).catch(() => undefined);
+    await ext.storage.local.set({ preflightJob });
+    await ext.tabs.reload(preflightJob.tabId).catch(() => undefined);
   }
 }
 
-chrome.action.onClicked.addListener(() => openDashboard());
+ext.action.onClicked.addListener(() => openDashboard());
 
-chrome.runtime.onInstalled.addListener(async (details) => {
-  const stored = await chrome.storage.local.get("settings");
-  if (!stored.settings) await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
+ext.runtime.onInstalled.addListener(async (details) => {
+  const stored = await ext.storage.local.get("settings");
+  if (!stored.settings) await ext.storage.local.set({ settings: DEFAULT_SETTINGS });
   await setBadge("");
   if (details.reason === "install") await openDashboard();
 });
 
-chrome.runtime.onStartup.addListener(() => recoverJobs());
+ext.runtime.onStartup.addListener(() => recoverJobs());
 
-chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
+ext.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete" || !tab.url?.includes("youtube.com")) return;
   const state = await getState();
   if (state.exportJob?.tabId === tabId && state.exportJob.status === "launching" && tab.url.includes("/feed/channels")) {
@@ -793,32 +796,32 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }
 });
 
-chrome.tabs.onRemoved.addListener(async (tabId) => {
+ext.tabs.onRemoved.addListener(async (tabId) => {
   const state = await getState();
   if (state.exportJob?.tabId === tabId && ["launching", "running"].includes(state.exportJob.status)) {
     state.exportJob.status = "failed";
     state.exportJob.error = "The YouTube scan tab was closed before the scan finished.";
     state.exportJob.updatedAt = nowIso();
-    await chrome.storage.local.set({ exportJob: state.exportJob });
+    await ext.storage.local.set({ exportJob: state.exportJob });
     await setBadge("!", "#D45B45");
   }
   if (state.preflightJob?.tabId === tabId && ["launching", "running"].includes(state.preflightJob.status)) {
     state.preflightJob.status = "failed";
     state.preflightJob.error = "The destination preflight tab was closed before analysis finished.";
     state.preflightJob.updatedAt = nowIso();
-    await chrome.storage.local.set({ preflightJob: state.preflightJob });
+    await ext.storage.local.set({ preflightJob: state.preflightJob });
     await setBadge("!", "#D45B45");
   }
   if (state.importJob?.tabId === tabId && ["running", "paused"].includes(state.importJob.status)) {
     state.importJob.tabId = null;
     state.importJob.phase = state.importJob.status === "paused" ? "paused" : "transitioning";
     state.importJob.updatedAt = nowIso();
-    await chrome.storage.local.set({ importJob: state.importJob });
+    await ext.storage.local.set({ importJob: state.importJob });
     if (state.importJob.status === "running") await navigateToCurrent(state.importJob);
   }
 });
 
-chrome.alarms.onAlarm.addListener(async (alarm) => {
+ext.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === NEXT_ALARM) {
     const job = (await getState()).importJob;
     if (job?.status === "running") await navigateToCurrent(job);
@@ -828,13 +831,13 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (job?.status === "running" && ["processing", "navigating"].includes(job.phase)) {
       job.phase = "transitioning";
       job.updatedAt = nowIso();
-      await chrome.storage.local.set({ importJob: job });
+      await ext.storage.local.set({ importJob: job });
       await navigateToCurrent(job);
     }
   }
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     switch (message?.type) {
       case "GET_STATE":
@@ -842,7 +845,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case "OPEN_DASHBOARD":
         return { ok: true, tab: await openDashboard(message.view || "") };
       case "OPEN_YOUTUBE":
-        return { ok: true, tab: await chrome.tabs.create({ url: message.url || "https://www.youtube.com/", active: true }) };
+        return { ok: true, tab: await ext.tabs.create({ url: message.url || "https://www.youtube.com/", active: true }) };
       case "VERIFY_DESTINATION_ACCOUNT":
         return { ok: true, account: await verifyDestinationAccount() };
       case "START_EXPORT":
@@ -854,7 +857,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (state.exportJob?.id === message.jobId && state.exportJob.status === "running") {
           state.exportJob.count = Number(message.count) || 0;
           state.exportJob.updatedAt = nowIso();
-          await chrome.storage.local.set({ exportJob: state.exportJob });
+          await ext.storage.local.set({ exportJob: state.exportJob });
           await setBadge(state.exportJob.count > 999 ? "999+" : String(state.exportJob.count), "#377DFF");
         }
         return { ok: true };
@@ -870,7 +873,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (state.preflightJob?.id === message.jobId && state.preflightJob.status === "running") {
           state.preflightJob.count = Number(message.count) || 0;
           state.preflightJob.updatedAt = nowIso();
-          await chrome.storage.local.set({ preflightJob: state.preflightJob });
+          await ext.storage.local.set({ preflightJob: state.preflightJob });
           await setBadge(state.preflightJob.count > 999 ? "999+" : String(state.preflightJob.count), "#7A5AF8");
         }
         return { ok: true };
@@ -896,23 +899,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           createdAt: nowIso(),
           channels
         };
-        await chrome.storage.local.set({ library, transferPlan: null });
+        await ext.storage.local.set({ library, transferPlan: null });
         return { ok: true, library };
       }
       case "CLEAR_LIBRARY":
-        await chrome.storage.local.remove(["library", "transferPlan"]);
+        await ext.storage.local.remove(["library", "transferPlan"]);
         return { ok: true };
       case "SAVE_BACKUP": {
         const state = await getState();
         const channels = Core.dedupeChannels(message.channels || state.library?.channels || []);
         if (!channels.length) throw new Error("There are no subscriptions to save.");
         const backup = { id: uid("backup"), name: message.name || "Subscription backup", source: "manual", createdAt: nowIso(), channels };
-        await chrome.storage.local.set({ backups: [backup, ...state.backups] });
+        await ext.storage.local.set({ backups: [backup, ...state.backups] });
         return { ok: true, backup };
       }
       case "DELETE_BACKUP": {
         const state = await getState();
-        await chrome.storage.local.set({ backups: state.backups.filter((item) => item.id !== message.id) });
+        await ext.storage.local.set({ backups: state.backups.filter((item) => item.id !== message.id) });
         return { ok: true };
       }
       case "RESTORE_BACKUP": {
@@ -920,12 +923,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const backup = state.backups.find((item) => item.id === message.id);
         if (!backup) throw new Error("That backup could not be found.");
         const library = { ...backup, id: uid("library"), source: "backup" };
-        await chrome.storage.local.set({ library, transferPlan: null });
+        await ext.storage.local.set({ library, transferPlan: null });
         return { ok: true, library };
       }
       case "UPDATE_SETTINGS": {
         const settings = sanitizeSettings(message.settings);
-        await chrome.storage.local.set({ settings });
+        await ext.storage.local.set({ settings });
         return { ok: true, settings };
       }
       case "START_IMPORT":
@@ -942,7 +945,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await handleChannelResult(message, sender);
         return { ok: true };
       case "CLEAR_HISTORY":
-        await chrome.storage.local.set({ history: [], receipts: [] });
+        await ext.storage.local.set({ history: [], receipts: [] });
         return { ok: true };
       default:
         return { ok: false, error: "Unknown request." };
