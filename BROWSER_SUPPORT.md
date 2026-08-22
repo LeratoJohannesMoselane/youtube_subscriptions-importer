@@ -35,13 +35,21 @@ The generated Firefox manifest:
 - Uses a stable Gecko add-on ID: `subflow@leratojohannesmoselane.github.io`.
 - Declares `data_collection_permissions.required: ["none"]` because Subflow does not transmit user data outside the local browser.
 
-Validate before submitting:
+Validate before submitting on macOS/Linux:
 
 ```bash
 rm -rf /tmp/subflow-firefox
 mkdir /tmp/subflow-firefox
 unzip -q subflow-firefox.zip -d /tmp/subflow-firefox
 npx web-ext lint --source-dir /tmp/subflow-firefox
+```
+
+Or in Windows PowerShell:
+
+```powershell
+Remove-Item .\firefox-build -Recurse -Force -ErrorAction SilentlyContinue
+Expand-Archive .\subflow-firefox.zip .\firefox-build
+npx web-ext lint --source-dir .\firefox-build
 ```
 
 For local testing, extract the package and load its `manifest.json` from `about:debugging#/runtime/this-firefox`. AMO signing is required for normal persistent installation in release Firefox.

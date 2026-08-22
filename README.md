@@ -122,7 +122,7 @@ The importer deliberately uses YouTube's visible UI instead of undocumented auth
 
 ## Development
 
-The shipped extension has no runtime dependencies and no build step.
+The shipped extension has no runtime dependencies. Packaging and tests require Node.js 16.17 or newer; Node.js 20 or 22 LTS is recommended.
 
 ```bash
 npm test                 # parser and data-model tests
@@ -134,6 +134,10 @@ npm run package:firefox
 ```
 
 The packaging script injects the correct background manifest for each browser and creates `subflow-chrome.zip`, `subflow-edge.zip`, and `subflow-firefox.zip`. It also creates `subflow-all-browsers.zip` containing all three packages and this README. `subflow-extension.zip` remains a Chrome-compatible alias. Generated ZIPs are intentionally ignored by Git.
+
+The scripts are cross-platform: test files are discovered by Node instead of a shell glob, and the package builder contains its own dependency-free ZIP writer. Therefore the same commands work in Windows PowerShell, Command Prompt, macOS, and Linux without installing a separate `zip` command.
+
+If a command reports a missing modern Node API, check `node --version` and install a current Node.js LTS release before retrying.
 
 ## Permissions
 
