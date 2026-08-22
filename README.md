@@ -53,8 +53,10 @@ Chrome and Edge use a Manifest V3 service worker. Firefox uses an MV3 event-page
 2. Open `about:debugging#/runtime/this-firefox`.
 3. Click **Load Temporary Add-on**.
 4. Select the extracted `manifest.json`.
+5. Open the Subflow toolbar popup and click **Allow YouTube access**. Firefox treats MV3 site access as opt-in, so this one-time approval is required before content scripts can connect.
+6. Accept the Firefox permission prompt. Subflow refreshes existing YouTube tabs automatically.
 
-Temporary add-ons are removed when Firefox restarts. Permanent distribution requires signing through Mozilla Add-ons.
+If access was previously denied, open `about:addons`, select Subflow, open **Permissions**, and enable access to `youtube.com`, then reload YouTube. Temporary add-ons are removed when Firefox restarts. Permanent distribution requires signing through Mozilla Add-ons.
 
 ### Install unpacked in Microsoft Edge
 

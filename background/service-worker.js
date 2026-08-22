@@ -92,7 +92,7 @@ async function detectYouTubeAccount() {
       lastError = error.message;
     }
   }
-  throw new Error(lastError || "Subflow could not identify the active YouTube account. Reload YouTube and try again.");
+  throw new Error(await youtubeConnectionError(lastError || "Subflow could not identify the active YouTube account. Reload YouTube and try again."));
 }
 
 async function verifyDestinationAccount() {
@@ -111,6 +111,16 @@ async function verifyDestinationAccount() {
     transferPlan: keepPlan ? state.transferPlan : null
   });
   return verified;
+}
+
+async function youtubeConnectionError(fallback) {
+  try {
+    const allowed = await ext.permissions.contains({ origins: ["https://www.youtube.com/*", "https://youtube.com/*"] });
+    if (!allowed) return "Firefox needs permission to access YouTube. Open the Subflow popup and click Allow YouTube access.";
+  } catch (_) {
+    // Required Chromium host permissions do not need a runtime request.
+  }
+  return fallback;
 }
 
 function sanitizeSettings(input) {
@@ -166,7 +176,7 @@ async function beginExportInTab(job, tabId) {
     await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id });
   } catch (error) {
     job.status = "failed";
-    job.error = "Subflow could not connect to YouTube. Reload the extension and try again.";
+    job.error = await youtubeConnectionError("Subflow could not connect to YouTube. Reload the YouTube tab and try again.");
     job.updatedAt = nowIso();
     await ext.storage.local.set({ exportJob: job });
     await setBadge("!", "#D45B45");
@@ -280,7 +290,7 @@ async function beginPreflightInTab(job, tabId) {
     await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id, mode: "preflight" });
   } catch (_) {
     job.status = "failed";
-    job.error = "Subflow could not connect to the destination YouTube tab.";
+    job.error = await youtubeConnectionError("Subflow could not connect to the destination YouTube tab. Reload YouTube and try again.");
     job.updatedAt = nowIso();
     await ext.storage.local.set({ preflightJob: job });
     await setBadge("!", "#D45B45");

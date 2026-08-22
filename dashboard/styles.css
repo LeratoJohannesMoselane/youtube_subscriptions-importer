@@ -314,6 +314,11 @@ main { grid-column: 2; min-width: 0; }
 .launch-card .button.primary { color: #173c39; background: #dff4ed; box-shadow: none; }
 .launch-card .button.primary:hover:not(:disabled) { background: white; }
 
+.browser-permission-card { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 15px; margin-bottom: 35px; padding: 19px 21px; border: 1px solid #d6c9ef; border-radius: var(--radius); background: linear-gradient(135deg, #fffefa, #f7f3ff); box-shadow: var(--shadow); }
+.browser-permission-card .section-kicker { margin-bottom: 3px; color: #6c54c7; }
+.browser-permission-card h3 { margin: 0 0 4px; font-size: 14px; }
+.browser-permission-card p:last-child { margin: 0; color: var(--muted); font-size: 9px; }
+
 .job-card { margin-bottom: 44px; padding: 25px 27px; border-color: #bfdad3; background: linear-gradient(135deg, #fffefa, #f5fbf8); }
 .job-head { display: flex; align-items: center; gap: 14px; }
 .job-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; color: white; background: var(--coral); }
@@ -448,6 +453,8 @@ dialog h2 { margin: 0 0 10px; font-family: Georgia,serif; font-size: 28px; font-
   .content-wrap, .content-wrap.narrow { width: min(100% - 34px, 680px); padding-top: 36px; }
   .hero { grid-template-columns: 1fr; gap: 22px; }
   .hero-stat { display: none; }
+  .browser-permission-card { grid-template-columns: 38px 1fr; }
+  .browser-permission-card .button { grid-column: 1 / -1; width: 100%; }
   .source-main { grid-template-columns: 52px 1fr; }
   .source-main .button { grid-column: 1 / -1; }
   .destination-card { grid-template-columns: 1fr; }

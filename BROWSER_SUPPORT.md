@@ -32,6 +32,9 @@ The generated Firefox manifest:
 
 - Requires Firefox 142 or newer.
 - Uses `background.scripts` because Firefox does not run MV3 extension backgrounds as service workers.
+- Declares YouTube under `optional_host_permissions`, because Firefox MV3 requires users to opt into site access.
+- Shows an in-product **Allow YouTube access** gate and requests only the two declared YouTube origins from a user gesture.
+- Refreshes existing YouTube tabs after permission is granted so the content script connects immediately.
 - Uses a stable Gecko add-on ID: `subflow@leratojohannesmoselane.github.io`.
 - Declares `data_collection_permissions.required: ["none"]` because Subflow does not transmit user data outside the local browser.
 

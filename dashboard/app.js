@@ -3,6 +3,7 @@
 
   const ext = globalThis.browser || globalThis.chrome;
   const Core = globalThis.SubflowCore;
+  const YOUTUBE_ORIGINS = ["https://www.youtube.com/*", "https://youtube.com/*"];
   const PAGE_SIZE = 50;
   const PRESETS = {
     safe: { preset: "safe", delayMs: 4000, batchSize: 20, batchPauseMs: 25000 },
@@ -28,6 +29,7 @@
   let page = 1;
   let pendingChannels = null;
   let settingsTimer = null;
+  let youtubeAccess = null;
 
   const $ = (selector, parent = document) => parent.querySelector(selector);
   const $$ = (selector, parent = document) => [...parent.querySelectorAll(selector)];
@@ -40,6 +42,37 @@
       return url.protocol === "https:" && ["ko-fi.com", "www.ko-fi.com"].includes(url.hostname) ? { ...config, url: url.toString() } : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  async function refreshYouTubeAccess() {
+    try {
+      youtubeAccess = await ext.permissions.contains({ origins: YOUTUBE_ORIGINS });
+    } catch (_) {
+      youtubeAccess = true;
+    }
+    renderYouTubePermission();
+    return youtubeAccess;
+  }
+
+  function renderYouTubePermission() {
+    $("#dashboard-youtube-permission").hidden = youtubeAccess !== false;
+    $("#scan-youtube").disabled = youtubeAccess === false;
+    $("#rescan").disabled = youtubeAccess === false;
+    $("#verify-destination").disabled = youtubeAccess === false || activeWorkExists();
+  }
+
+  async function grantYouTubeAccess() {
+    try {
+      const granted = await ext.permissions.request({ origins: YOUTUBE_ORIGINS });
+      youtubeAccess = Boolean(granted);
+      renderYouTubePermission();
+      if (!granted) return toast("YouTube access was not granted. Subflow cannot scan or transfer without it.", "error");
+      const tabs = await ext.tabs.query({ url: YOUTUBE_ORIGINS });
+      await Promise.all(tabs.map((tab) => ext.tabs.reload(tab.id).catch(() => undefined)));
+      toast("YouTube access granted. Existing YouTube tabs were refreshed.", "success");
+    } catch (error) {
+      toast(`Could not request YouTube access: ${error.message}`, "error");
     }
   }
 
@@ -278,7 +311,7 @@
       ? `${account.handle || "YouTube account"} · identity locked for this transfer`
       : "Account Guard prevents wrong-account transfers.";
     $("#verify-destination").textContent = account ? "Change account" : "Verify account";
-    $("#verify-destination").disabled = activeWorkExists();
+    $("#verify-destination").disabled = youtubeAccess === false || activeWorkExists();
 
     const plan = state.transferPlan;
     const validPlan = plan && plan.sourceLibraryId === state.library?.id &&
@@ -289,7 +322,7 @@
       $("#dashboard-plan-ready").textContent = formatNumber(plan.counts.ready);
       $("#dashboard-plan-already").textContent = formatNumber(plan.counts.already);
     }
-    $("#run-dashboard-preflight").disabled = !state.library?.channels?.length || !account || activeWorkExists();
+    $("#run-dashboard-preflight").disabled = youtubeAccess === false || !state.library?.channels?.length || !account || activeWorkExists();
     $("#run-dashboard-preflight").textContent = running
       ? `Analyzing… ${formatNumber(state.preflightJob?.count)} found`
       : validPlan ? "Run preflight again" : "Run smart preflight";
@@ -511,6 +544,7 @@
     renderBackups();
     renderActivity();
     renderSettings();
+    renderYouTubePermission();
   }
 
   async function loadState() {
@@ -646,6 +680,7 @@
       $("#dashboard-support-button strong").textContent = support.label || "Buy me a coffee";
       $("#dashboard-support-button").addEventListener("click", () => ext.tabs.create({ url: support.url, active: true }));
     }
+    $("#dashboard-grant-youtube").addEventListener("click", grantYouTubeAccess);
     $$(".nav-item").forEach((button) => button.addEventListener("click", () => showView(button.dataset.view)));
     window.addEventListener("hashchange", () => {
       const view = location.hash.slice(1);
@@ -940,7 +975,7 @@
     const initialView = location.hash.slice(1);
     showView(["transfer", "backups", "activity", "settings"].includes(initialView) ? initialView : "transfer");
     try {
-      await loadState();
+      await Promise.all([loadState(), refreshYouTubeAccess()]);
     } catch (error) {
       toast(`Subflow could not load: ${error.message}`, "error");
     }

@@ -3,6 +3,7 @@
 
   const ext = globalThis.browser || globalThis.chrome;
   const Core = globalThis.SubflowCore;
+  const YOUTUBE_ORIGINS = ["https://www.youtube.com/*", "https://youtube.com/*"];
   const PRESETS = {
     safe: { preset: "safe", delayMs: 4000, batchSize: 20, batchPauseMs: 25000 },
     balanced: { preset: "balanced", delayMs: 2500, batchSize: 25, batchPauseMs: 15000 },
@@ -19,6 +20,7 @@
     receipts: []
   };
   let toastTimer = null;
+  let youtubeAccess = null;
 
   const $ = (selector) => document.querySelector(selector);
 
@@ -30,6 +32,38 @@
       return url.protocol === "https:" && ["ko-fi.com", "www.ko-fi.com"].includes(url.hostname) ? { ...config, url: url.toString() } : null;
     } catch (_) {
       return null;
+    }
+  }
+
+  async function refreshYouTubeAccess() {
+    try {
+      youtubeAccess = await ext.permissions.contains({ origins: YOUTUBE_ORIGINS });
+    } catch (_) {
+      // Chromium grants required host permissions at install time. Older
+      // browsers without the Promise-based permissions API can proceed.
+      youtubeAccess = true;
+    }
+    renderPermission();
+    return youtubeAccess;
+  }
+
+  function renderPermission() {
+    $("#youtube-permission-card").hidden = youtubeAccess !== false;
+    $("#scan-youtube").disabled = youtubeAccess === false;
+    $("#verify-account").disabled = youtubeAccess === false || activeWork();
+  }
+
+  async function grantYouTubeAccess() {
+    try {
+      const granted = await ext.permissions.request({ origins: YOUTUBE_ORIGINS });
+      youtubeAccess = Boolean(granted);
+      renderPermission();
+      if (!granted) return toast("YouTube access was not granted. Subflow cannot scan or transfer without it.", true);
+      const tabs = await ext.tabs.query({ url: YOUTUBE_ORIGINS });
+      await Promise.all(tabs.map((tab) => ext.tabs.reload(tab.id).catch(() => undefined)));
+      toast("YouTube access granted. Existing YouTube tabs were refreshed.");
+    } catch (error) {
+      toast(`Could not request YouTube access: ${error.message}`, true);
     }
   }
 
@@ -94,7 +128,7 @@
     const account = state.destinationAccount;
     $("#destination-unverified").hidden = Boolean(account);
     $("#destination-verified").hidden = !account;
-    $("#verify-account").disabled = activeWork();
+    $("#verify-account").disabled = youtubeAccess === false || activeWork();
     $("#verify-account-label").textContent = account ? "Verify a different account" : "Verify active YouTube account";
     if (account) {
       $("#destination-name").textContent = account.name || "YouTube account";
@@ -120,7 +154,7 @@
     $("#preflight-empty").hidden = running || Boolean(validPlan);
     $("#preflight-running").hidden = !running;
     $("#preflight-ready").hidden = !validPlan;
-    $("#run-preflight").disabled = !state.library?.channels?.length || !state.destinationAccount || activeWork();
+    $("#run-preflight").disabled = youtubeAccess === false || !state.library?.channels?.length || !state.destinationAccount || activeWork();
     $("#preflight-count").textContent = formatNumber(job?.count);
     if (validPlan) {
       $("#plan-ready").textContent = formatNumber(plan.counts.ready);
@@ -213,6 +247,7 @@
     renderPreflight();
     renderJob();
     renderLaunch();
+    renderPermission();
   }
 
   async function loadState() {
@@ -278,6 +313,7 @@
       $("#support-button").lastChild.textContent = ` ${support.label || "Buy me a coffee"}`;
       $("#support-button").addEventListener("click", () => ext.tabs.create({ url: support.url, active: true }));
     }
+    $("#grant-youtube-access").addEventListener("click", grantYouTubeAccess);
     $("#open-dashboard").addEventListener("click", () => openDashboard("transfer"));
     $("#open-backups").addEventListener("click", () => openDashboard("backups"));
     $("#open-activity").addEventListener("click", () => openDashboard("activity"));
@@ -398,5 +434,5 @@
   }
 
   bindEvents();
-  loadState().catch((error) => toast(error.message, true));
+  Promise.all([loadState(), refreshYouTubeAccess()]).catch((error) => toast(error.message, true));
 })();

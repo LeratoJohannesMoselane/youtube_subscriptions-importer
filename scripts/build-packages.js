@@ -124,6 +124,10 @@ function writeZip(sourceDirectory, outputPath) {
 function manifestFor(target) {
   const manifest = JSON.parse(JSON.stringify(baseManifest));
   if (target === "firefox") {
+    // Firefox MV3 host access is opt-in. Declaring YouTube as optional lets the
+    // popup request it from an explicit user gesture and provide clear UX.
+    manifest.optional_host_permissions = [...manifest.host_permissions];
+    delete manifest.host_permissions;
     manifest.background = {
       scripts: ["shared/core.js", "background/service-worker.js"],
       type: "classic"

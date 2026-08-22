@@ -42,7 +42,7 @@
         <p>Your subscription data never leaves this browser.</p>
       </div>
       <button class="sidebar-support" id="dashboard-support-button" hidden><span>♥</span><strong>Buy me a coffee</strong><small>Support ongoing maintenance</small></button>
-      <p class="version">Subflow v1.3.1</p>
+      <p class="version">Subflow v1.3.2</p>
     </aside>
 
     <main>
@@ -72,6 +72,12 @@
               <strong>No channel limit</strong>
               <small>YouTube's normal rate limits still apply</small>
             </div>
+          </section>
+
+          <section class="browser-permission-card" id="dashboard-youtube-permission" hidden>
+            <span class="guard-shield"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="M9.5 12 11 13.5l3.5-4"/></svg></span>
+            <div><p class="section-kicker">Firefox permission required</p><h3>Allow Subflow to connect to YouTube</h3><p>Firefox keeps site access off until you approve it. Subflow only requests youtube.com and processes everything locally.</p></div>
+            <button class="button primary" id="dashboard-grant-youtube">Allow YouTube access</button>
           </section>
 
           <section class="job-card" id="job-card" hidden>
