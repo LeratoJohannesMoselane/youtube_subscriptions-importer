@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Subflow</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="popup-header">
+    <div class="brand">
+      <img src="../icons/icon-48.png" width="34" height="34" alt="">
+      <div><strong>Subflow</strong><small>Subscription mover</small></div>
+    </div>
+    <div class="header-actions">
+      <span class="local-pill"><i></i> Local</span>
+      <button class="icon-button" id="open-dashboard" title="Open full dashboard" aria-label="Open full dashboard">
+        <svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-8 8M10 5H5v14h14v-5"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro" id="intro">
+      <p class="eyebrow">Unlimited by design</p>
+      <h1>Move every channel.<br><em>No paywall.</em></h1>
+    </section>
+
+    <section class="permission-card" id="youtube-permission-card" hidden>
+      <span class="permission-icon"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/><path d="M9.5 12 11 13.5l3.5-4"/></svg></span>
+      <div><strong>Allow access to YouTube</strong><p>Firefox requires one-time permission before Subflow can scan or transfer subscriptions.</p></div>
+      <button class="button primary small" id="grant-youtube-access">Allow access</button>
+    </section>
+
+    <section class="status-card" id="job-card" hidden>
+      <div class="status-head">
+        <div class="status-icon" id="status-icon">
+          <svg viewBox="0 0 24 24"><path d="M7 7h11m0 0-3-3m3 3-3 3M17 17H6m0 0 3 3m-3-3 3-3"/></svg>
+        </div>
+        <div><p id="job-kicker">Transfer in progress</p><h2 id="job-title">Moving subscriptions</h2></div>
+        <strong id="job-percent">0%</strong>
+      </div>
+      <div class="progress"><span id="job-progress"></span></div>
+      <div class="status-copy"><b id="job-count">0 of 0</b><span id="job-current">Preparing YouTube…</span></div>
+      <div class="mini-stats" id="job-stats">
+        <span><i class="ok"></i><b id="job-success">0</b> <em id="job-success-label">added</em></span>
+        <span><i class="skip"></i><b id="job-skipped">0</b> <em id="job-skipped-label">skipped</em></span>
+        <span><i class="fail"></i><b id="job-failed">0</b> failed</span>
+      </div>
+      <div class="job-actions">
+        <button class="button secondary small" id="pause-job">Pause</button>
+        <button class="button text danger small" id="cancel-job">Cancel</button>
+        <button class="button secondary small" id="retry-failed" hidden>Retry failed</button>
+      </div>
+      <div class="failure-box" id="failure-box" hidden>
+        <strong>Latest failure</strong>
+        <p id="failure-reason"></p>
+        <button class="link-button" id="view-failure-log">View full failure log →</button>
+      </div>
+    </section>
+
+    <section id="setup-flow">
+      <div class="step-label"><span>1</span><div><strong>Source subscriptions</strong><small>Scan YouTube or import a backup</small></div></div>
+
+      <section class="source-card" id="source-empty">
+        <button class="source-choice youtube" id="scan-youtube">
+          <span class="choice-icon">
+            <svg viewBox="0 0 24 24"><path d="M10 8.5v7l6-3.5-6-3.5Z"/><rect x="3" y="5" width="18" height="14" rx="5"/></svg>
+          </span>
+          <span><strong>Scan YouTube</strong><small>Read the account signed in now</small></span>
+          <b>→</b>
+        </button>
+        <button class="source-choice" id="choose-file">
+          <span class="choice-icon file">
+            <svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 13h5m-5 4h5"/></svg>
+          </span>
+          <span><strong>Import backup</strong><small>Takeout ZIP, JSON, CSV</small></span>
+          <b>+</b>
+        </button>
+        <input id="file-input" type="file" accept=".json,.csv,.txt,.zip,.subflow,text/plain,application/json,text/csv,application/zip" multiple hidden>
+      </section>
+
+      <section class="ready-source" id="source-ready" hidden>
+        <div class="source-summary">
+          <span class="check-icon"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/></svg></span>
+          <div><p>Source ready</p><h2><span id="library-count">0</span> subscriptions</h2><small id="library-meta">Loaded locally</small></div>
+          <button class="icon-button" id="clear-source" title="Clear source" aria-label="Clear source">×</button>
+        </div>
+        <div class="source-actions">
+          <button class="link-button" id="add-files">+ Add files</button>
+          <button class="link-button" id="customize-source">Select channels →</button>
+        </div>
+      </section>
+
+      <div class="connector"></div>
+      <div class="step-label"><span>2</span><div><strong>Destination account</strong><small>Confirm the active YouTube account</small></div></div>
+
+      <section class="destination-card">
+        <div class="destination-row" id="destination-unverified">
+          <span class="account-icon">NEW</span>
+          <div><strong>Identify the receiving account</strong><small>Account Guard prevents transfers to the wrong profile.</small></div>
+          <button class="icon-button" id="open-youtube" title="Open YouTube to switch accounts" aria-label="Open YouTube">
+            <svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-8 8M10 5H5v14h14v-5"/></svg>
+          </button>
+        </div>
+        <div class="verified-account" id="destination-verified" hidden>
+          <span class="account-avatar" id="destination-avatar">D</span>
+          <div><small>Verified destination</small><strong id="destination-name">YouTube account</strong><em id="destination-handle">Account locked</em></div>
+          <span class="guard-badge">Guarded</span>
+        </div>
+        <button class="verify-button" id="verify-account">
+          <svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/><path d="M12 3 4.5 6v5.5c0 4.6 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.9 7.5-9.5V6L12 3Z"/></svg>
+          <span id="verify-account-label">Verify active YouTube account</span>
+        </button>
+      </section>
+
+      <section class="preflight-card" id="preflight-card">
+        <div id="preflight-empty">
+          <div><strong>Smart preflight</strong><small>Find what is already there before changing anything.</small></div>
+          <button class="button secondary small" id="run-preflight" disabled>Analyze</button>
+        </div>
+        <div id="preflight-running" hidden><span class="spinner"></span><div><strong>Analyzing destination…</strong><small><span id="preflight-count">0</span> subscriptions found</small></div></div>
+        <div id="preflight-ready" hidden>
+          <div class="plan-stat ready"><strong id="plan-ready">0</strong><small>ready to add</small></div>
+          <div class="plan-stat"><strong id="plan-already">0</strong><small>already there</small></div>
+          <span class="plan-check">✓</span>
+        </div>
+      </section>
+
+      <label class="speed-row">
+        <span><strong>Transfer pace</strong><small>YouTube rate-limit protection</small></span>
+        <select id="speed-select">
+          <option value="safe">Safe</option>
+          <option value="balanced">Balanced</option>
+          <option value="fast">Fast</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+
+      <button class="button primary launch" id="start-transfer" disabled>
+        <span>Start transfer</span>
+        <small id="transfer-estimate">Choose a source to begin</small>
+        <svg viewBox="0 0 24 24"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>
+      </button>
+      <p class="rate-note">No artificial channel limit. YouTube's normal rate limits still apply.</p>
+    </section>
+  </main>
+
+  <footer>
+    <button class="footer-link" id="open-backups">Backups</button>
+    <span>•</span>
+    <button class="footer-link" id="open-activity">Activity</button>
+    <span>•</span>
+    <button class="footer-link" id="open-settings">Settings</button>
+    <button class="support-link" id="support-button" hidden><span>♥</span> Buy me a coffee</button>
+    <b>v1.3.3</b>
+  </footer>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="../shared/core.js"></script>
+  <script src="../shared/support.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
