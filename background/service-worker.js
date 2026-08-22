@@ -85,7 +85,7 @@ async function detectYouTubeAccount() {
   let lastError = null;
   for (const tab of candidates) {
     try {
-      const account = await ext.tabs.sendMessage(tab.id, { type: "GET_ACCOUNT_IDENTITY" });
+      const account = await sendYouTubeMessage(tab.id, { type: "GET_ACCOUNT_IDENTITY" });
       if (account?.signedIn && account.fingerprint) return { account, tab };
       lastError = account?.error || "YouTube appears to be signed out.";
     } catch (error) {
@@ -113,14 +113,50 @@ async function verifyDestinationAccount() {
   return verified;
 }
 
-async function youtubeConnectionError(fallback) {
+async function youtubeConnectionError(fallback, cause = null) {
   try {
     const allowed = await ext.permissions.contains({ origins: ["https://www.youtube.com/*", "https://youtube.com/*"] });
     if (!allowed) return "Firefox needs permission to access YouTube. Open the Subflow popup and click Allow YouTube access.";
   } catch (_) {
     // Required Chromium host permissions do not need a runtime request.
   }
-  return fallback;
+  return cause?.message ? `${fallback} (${cause.message})` : fallback;
+}
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function sendYouTubeMessage(tabId, message) {
+  let lastError = null;
+  let injectionAttempted = false;
+
+  // tabs.onUpdated can report "complete" just before Firefox's document_idle
+  // content script has registered its message listener. Retry that race first.
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      return await ext.tabs.sendMessage(tabId, message);
+    } catch (error) {
+      lastError = error;
+    }
+
+    // Firefox can also leave a declarative content script detached after an
+    // MV3 optional host permission is granted. Inject the same idempotent
+    // bridge once as a fallback; Chrome/Edge simply skip this without the
+    // optional scripting permission.
+    if (!injectionAttempted && attempt >= 3 && ext.scripting?.executeScript) {
+      injectionAttempted = true;
+      try {
+        await ext.scripting.executeScript({
+          target: { tabId },
+          files: ["content/youtube.js"]
+        });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    await wait(250);
+  }
+
+  throw new Error(`YouTube content bridge did not start after 5 seconds: ${lastError?.message || "no message receiver"}`);
 }
 
 function sanitizeSettings(input) {
@@ -173,10 +209,10 @@ async function beginExportInTab(job, tabId) {
   job.updatedAt = nowIso();
   await ext.storage.local.set({ exportJob: job });
   try {
-    await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id });
+    await sendYouTubeMessage(tabId, { type: "START_EXPORT", jobId: job.id });
   } catch (error) {
     job.status = "failed";
-    job.error = await youtubeConnectionError("Subflow could not connect to YouTube. Reload the YouTube tab and try again.");
+    job.error = await youtubeConnectionError("Subflow could not connect to YouTube. Reload the YouTube tab and try again.", error);
     job.updatedAt = nowIso();
     await ext.storage.local.set({ exportJob: job });
     await setBadge("!", "#D45B45");
@@ -287,10 +323,10 @@ async function beginPreflightInTab(job, tabId) {
   job.updatedAt = nowIso();
   await ext.storage.local.set({ preflightJob: job });
   try {
-    await ext.tabs.sendMessage(tabId, { type: "START_EXPORT", jobId: job.id, mode: "preflight" });
-  } catch (_) {
+    await sendYouTubeMessage(tabId, { type: "START_EXPORT", jobId: job.id, mode: "preflight" });
+  } catch (error) {
     job.status = "failed";
-    job.error = await youtubeConnectionError("Subflow could not connect to the destination YouTube tab. Reload YouTube and try again.");
+    job.error = await youtubeConnectionError("Subflow could not connect to the destination YouTube tab. Reload YouTube and try again.", error);
     job.updatedAt = nowIso();
     await ext.storage.local.set({ preflightJob: job });
     await setBadge("!", "#D45B45");
@@ -507,7 +543,7 @@ async function dispatchCurrentChannel(job, tabId) {
   job.updatedAt = nowIso();
   await ext.storage.local.set({ importJob: job });
   try {
-    await ext.tabs.sendMessage(tabId, {
+    await sendYouTubeMessage(tabId, {
       type: "PROCESS_CHANNEL",
       jobId: job.id,
       index: job.index,

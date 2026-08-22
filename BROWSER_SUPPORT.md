@@ -35,6 +35,7 @@ The generated Firefox manifest:
 - Declares YouTube under `optional_host_permissions`, because Firefox MV3 requires users to opt into site access.
 - Shows an in-product **Allow YouTube access** gate and requests only the two declared YouTube origins from a user gesture.
 - Refreshes existing YouTube tabs after permission is granted so the content script connects immediately.
+- Retries Firefox's `document_idle` message-listener race for five seconds and uses an idempotent `scripting.executeScript` fallback if the declarative content bridge is still missing.
 - Uses a stable Gecko add-on ID: `subflow@leratojohannesmoselane.github.io`.
 - Declares `data_collection_permissions.required: ["none"]` because Subflow does not transmit user data outside the local browser.
 

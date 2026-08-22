@@ -128,6 +128,7 @@ function manifestFor(target) {
     // popup request it from an explicit user gesture and provide clear UX.
     manifest.optional_host_permissions = [...manifest.host_permissions];
     delete manifest.host_permissions;
+    if (!manifest.permissions.includes("scripting")) manifest.permissions.push("scripting");
     manifest.background = {
       scripts: ["shared/core.js", "background/service-worker.js"],
       type: "classic"
